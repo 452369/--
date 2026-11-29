@@ -1,0 +1,11 @@
+No,Filename,Width,Height,AspectRatio,PixelAspectRatio,SourceDisplayRatio,RatioSource,Format,HasTransparentPixels,UsageCount,DisplayRatioVariants,AssetKind,SvgRenderable,PptxNativeSupported,SizeKB,Category
+1,a01-login.png,2559,1225,2.09,2.09,,native,PNG,False,1,,bitmap,True,True,329.8,Ultra-wide
+2,a02-dashboard.png,2559,1222,2.09,2.09,,native,PNG,False,1,,bitmap,True,True,215.9,Ultra-wide
+3,p01-login.png,625,1120,0.56,0.56,,native,PNG,False,1,,bitmap,True,True,178.4,Portrait
+4,p02-register.png,619,1125,0.55,0.55,,native,PNG,False,1,,bitmap,True,True,191.2,Portrait
+5,p03-home.png,624,1128,0.55,0.55,,native,PNG,False,1,,bitmap,True,True,336.3,Portrait
+6,p04-home-rank.png,613,1120,0.55,0.55,,native,PNG,False,1,,bitmap,True,True,330.2,Portrait
+7,p05-groups.png,623,1122,0.56,0.56,,native,PNG,False,1,,bitmap,True,True,44.7,Portrait
+8,p06-carpool.png,625,1114,0.56,0.56,,native,PNG,False,1,,bitmap,True,True,152.4,Portrait
+9,p07-profile.png,624,1128,0.55,0.55,,native,PNG,False,1,,bitmap,True,True,176.7,Portrait
+10,p08-script.png,617,1124,0.55,0.55,,native,PNG,False,1,,bitmap,True,True,251.5,Portrait

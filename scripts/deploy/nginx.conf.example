@@ -1,0 +1,93 @@
+# =============================================================================
+# Nginx 配置模板（生产）
+# 方案：一个域名拆两个三级子域名（前端零改动，证书各签各的）
+#   h5.example.com   -> 玩家端 H5 静态文件
+#   admin.example.com -> 管理端静态文件
+#   两个域名都解析到服务器 IP，各自 certbot --nginx 签 Let's Encrypt 免费证书
+# =============================================================================
+
+# ---------- 玩家端 H5 ----------
+server {
+    listen 80;
+    server_name h5.example.com;
+    # certbot 会自动把 80 重写为 443 跳转；先用这条占位
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name h5.example.com;
+
+    # certbot 签发后路径形如 /etc/letsencrypt/live/h5.example.com/
+    ssl_certificate     /etc/letsencrypt/live/h5.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/h5.example.com/privkey.pem;
+
+    # 头像/封面上传限制 5MB + 表单余量
+    client_max_body_size 6m;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1k;
+
+    root /opt/jubensha/frontend/player;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 静态资源带 hash，可长缓存
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+# ---------- 管理端 ----------
+server {
+    listen 80;
+    server_name admin.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name admin.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/admin.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/admin.example.com/privkey.pem;
+
+    client_max_body_size 6m;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1k;
+
+    root /opt/jubensha/frontend/admin;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

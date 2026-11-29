@@ -1,0 +1,84 @@
+/**
+ * Ant Design Vue 主题覆盖（CSS 层）
+ * 说明：antd v4 使用 CSS-in-JS 在运行时注入样式，运行时注入的样式表位于静态
+ * 样式之后，因此同优先级选择器会被其覆盖；这里只针对「ConfigProvider 令牌
+ * 无法表达」的视觉细节做覆盖，统一使用设计令牌变量并提升优先级。
+ */
+
+/* 表格：关闭斑马纹、表头浅灰、hover 高亮、分隔线走令牌 */
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background: var(--c-bg-sunken) !important;
+  color: var(--c-text-secondary) !important;
+  font-weight: var(--fw-semibold) !important;
+  border-bottom: 1px solid var(--c-border) !important;
+}
+.ant-table-wrapper .ant-table-thead > tr > th::before { display: none !important; }
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--c-border) !important;
+}
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td,
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-cell-row-hover {
+  background: var(--c-brand-soft) !important;
+}
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: var(--c-brand-soft) !important;
+}
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-placeholder:hover > td {
+  background: var(--c-bg-elevated) !important;
+}
+.ant-table-wrapper .ant-table-cell.num,
+.ant-table-wrapper .ant-table-cell .num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+.ant-table-wrapper .ant-table-summary { background: var(--c-bg-sunken) !important; }
+.ant-table-wrapper .ant-table-summary > tr > td { font-weight: var(--fw-semibold); }
+
+/* 侧边栏：深空紫渐变（--c-sider-grad），与浅色内容区形成层次 */
+.ant-layout-sider {
+  background: var(--c-sider-grad) !important;
+  border-right: none;
+}
+.ant-layout-sider .ant-menu { background: transparent !important; border-inline-end: none !important; }
+.ant-layout-sider .ant-menu-item,
+.ant-layout-sider .ant-menu-submenu-title { border-radius: var(--r-sm) !important; }
+
+/* 顶栏：白底毛玻璃 + 吸顶 */
+.ant-layout-header.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  border-bottom: 1px solid var(--c-border);
+  padding: 0 var(--sp-5) !important;
+}
+
+/* 卡片 / 弹层 / 提示 */
+.ant-card { box-shadow: var(--sh-1); }
+.ant-modal-content { border-radius: var(--r-md) !important; box-shadow: var(--sh-3) !important; }
+.ant-drawer-content { border-radius: var(--r-md) 0 0 var(--r-md); }
+.ant-message-notice-content {
+  border-radius: var(--r-sm) !important;
+  box-shadow: var(--sh-2) !important;
+}
+.ant-notification-notice { border-radius: var(--r-md) !important; }
+
+/* 统计数字统一等宽 */
+.ant-statistic-content-value,
+.ant-statistic-content-prefix,
+.ant-statistic-content-suffix {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* 时间轴 */
+.ant-timeline .ant-timeline-item-content { inset-block-start: -6px; }
+
+/* 表单错误态：不得仅靠颜色传达状态（配合 aria-invalid 与文本提示） */
+.ant-form-item-has-error .ant-input,
+.ant-form-item-has-error .ant-input-affix-wrapper,
+.ant-form-item-has-error .ant-select-selector {
+  border-color: var(--c-danger) !important;
+}

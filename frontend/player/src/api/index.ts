@@ -1,0 +1,12 @@
+/** API 统一出口：业务层统一从这里引入，便于替换与 mock */
+export * from './types'
+export { http, get, post, put, del, ApiError, pendingCount } from './http'
+export { authApi } from './modules/auth'
+export { scriptApi, SCRIPT_DICT_FALLBACK } from './modules/script'
+export { groupApi } from './modules/group'
+export { orderApi } from './modules/order'
+export { memberApi } from './modules/member'
+export { couponApi } from './modules/marketing'
+export { reviewApi, carpoolApi, rankingApi } from './modules/community'
+export { dmApi } from './modules/dm'
+export { messageApi } from './modules/system'

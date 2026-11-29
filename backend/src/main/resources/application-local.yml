@@ -1,0 +1,31 @@
+# =============================================================================
+# local 档：无 Docker / 无 Redis 的本地最快启动方式
+#   使用方法：SPRING_PROFILES_ACTIVE=local
+#   依赖：只要有可连通的 MySQL 即可（默认 localhost:3306/jubensha_store）
+#   说明：幂等、分布式锁、令牌黑名单、缓存全部切换到 JVM 内存实现，
+#         业务流程与 Redis 模式完全一致，仅不适用于多实例部署。
+# =============================================================================
+app:
+  redis:
+    enabled: false
+
+spring:
+  flyway:
+    # MySQL 8.0：true（自动迁移）；MySQL 5.7：false（Flyway 社区版不支持 5.7，需手工导入）
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+  # 不创建任何 Redis 连接工厂，彻底避免"Redis 连不上"对启动与健康检查的干扰
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+management:
+  health:
+    redis:
+      enabled: false
+
+logging:
+  level:
+    com.jubensha.store: debug

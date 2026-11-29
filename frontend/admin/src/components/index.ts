@@ -1,0 +1,15 @@
+/** 公共组件统一出口（按需引入，避免全量注册带来的构建体积） */
+export { default as PageHeader } from './PageHeader.vue'
+export { default as DataTable } from './DataTable.vue'
+export { default as SearchForm } from './SearchForm.vue'
+export { default as StatusTag } from './StatusTag.vue'
+export { default as MoneyText } from './MoneyText.vue'
+export { default as StatCard } from './StatCard.vue'
+export { default as ChartCard } from './ChartCard.vue'
+export { default as EmptyState } from './EmptyState.vue'
+export { default as ErrorState } from './ErrorState.vue'
+export { default as SkeletonTable } from './SkeletonTable.vue'
+export { default as ConfirmModal } from './ConfirmModal.vue'
+export { default as ScriptCover } from './ScriptCover.vue'
+
+export type { SearchField } from './types'

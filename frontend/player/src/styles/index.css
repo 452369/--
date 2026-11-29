@@ -1,0 +1,5 @@
+/* 样式统一入口：令牌 -> Vant 主题覆盖 -> 基础样式（顺序不可调换） */
+@import './tokens.css';
+@import './tokens-extended.css';
+@import './theme-vant.css';
+@import './base.css';

@@ -1,0 +1,186 @@
+/**
+ * 设计令牌（Design Tokens）· 玩家端「暗夜剧场」沉浸深色主题
+ *
+ * 视觉体系：深炭灰底 × 三层表面 + 品牌紫单点强调 + 金色点缀
+ * 使用约束：业务组件只允许引用本文件变量，禁止硬编码色值。
+ * TS 侧同名令牌见 tokens.ts，两端取值必须一致。
+ */
+:root {
+  color-scheme: dark;
+
+  /* ==================== 色彩 ==================== */
+
+  /* 表面层级：越靠上越亮，最多四层（底 / 卡片 / 浮起 / 悬浮），禁止自造第五层 */
+  --c-bg-base: #0b0c12;
+  --c-bg-elevated: #15151f;
+  --c-bg-raised: #1c1b28;
+  --c-bg-hover: #22202f;
+  --c-bg-sunken: #08090d;
+
+  /* 品牌紫：仅用于 CTA、选中态、关键数据，不做大面积铺底 */
+  --c-brand: #a855f7;
+  --c-brand-hover: #b975f8;
+  --c-brand-active: #9333ea;
+  --c-brand-soft: rgba(168, 85, 247, 0.14);
+  --c-brand-soft-2: rgba(168, 85, 247, 0.22);
+  --c-magenta: #d946ef;
+
+  /* 强调色（价格 / 缺口人数）：收敛为洋红一支 */
+  --c-accent: #d946ef;
+  --c-accent-soft: rgba(217, 70, 239, 0.14);
+
+  /* 金银铜：仅用于排行榜与会员等级，不作为装饰色 */
+  --c-gold: #e8b957;
+  --c-gold-soft: rgba(232, 185, 87, 0.14);
+  --c-silver: #c7cede;
+  --c-bronze: #d08a5a;
+
+  /* 语义色：成功=营业/已成团，警告=临期，危险=退款/失败 */
+  --c-success: #2dd4a0;
+  --c-success-soft: rgba(45, 212, 160, 0.14);
+  --c-warning: #f5b942;
+  --c-warning-soft: rgba(245, 185, 66, 0.14);
+  --c-danger: #f0605e;
+  --c-danger-soft: rgba(240, 96, 94, 0.14);
+  --c-info: #6ba6f5;
+  --c-info-soft: rgba(107, 166, 245, 0.14);
+
+  /* 文本：三级 + 反色，对比度 ≥ 4.5:1（WCAG AA） */
+  --c-text-primary: #f5f2fa;
+  --c-text-secondary: #a09bad;
+  --c-text-tertiary: #716e7d;
+  --c-text-inverse: #0b0c12;
+  --c-text-on-brand: #ffffff;
+
+  /* 描边：实色而非半透明白，避免叠层后发灰 */
+  --c-border: #292735;
+  --c-border-strong: #3a3648;
+  --c-border-subtle: #1f1d2a;
+  --c-border-brand: rgba(168, 85, 247, 0.42);
+  --c-mask: rgba(0, 0, 0, 0.68);
+
+  /* ==================== 渐变 ==================== */
+
+  /* 品牌主渐变：紫 → 洋红，只用于主按钮、进度、选中态 */
+  --g-brand: linear-gradient(135deg, #8b5cf6 0%, #d946ef 100%);
+  --g-brand-soft: linear-gradient(135deg, rgba(139, 92, 246, 0.24) 0%, rgba(217, 70, 239, 0.06) 100%);
+  --g-brand-line: linear-gradient(90deg, #8b5cf6 0%, #d946ef 100%);
+
+  --g-gold: linear-gradient(135deg, #f6dd94 0%, #c8952a 100%);
+  --g-silver: linear-gradient(135deg, #dfe5f2 0%, #97a1b8 100%);
+  --g-bronze: linear-gradient(135deg, #e7b189 0%, #a9663a 100%);
+
+  /* 卡片顶部高光：极淡的一层，制造「玻璃厚度」而非发光 */
+  --g-card: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 38%);
+
+  /* 顶部氛围：面积收敛，只压一层紫，避免三色叠加 */
+  --g-hero:
+    radial-gradient(120% 80% at 6% -12%, rgba(168, 85, 247, 0.26) 0%, rgba(168, 85, 247, 0) 58%),
+    radial-gradient(80% 60% at 98% -8%, rgba(217, 70, 239, 0.12) 0%, rgba(217, 70, 239, 0) 52%),
+    linear-gradient(180deg, #100f18 0%, #0c0c12 58%, var(--c-bg-base) 100%);
+
+  /* 剧本详情页 Hero：封面模糊底 + 紫色环境光 */
+  --g-hero-veil: linear-gradient(
+    180deg,
+    rgba(11, 12, 18, 0.34) 0%,
+    rgba(11, 12, 18, 0.78) 56%,
+    var(--c-bg-base) 100%
+  );
+
+  /* 封面占位底纹（按剧本名哈希取用；真实封面接入后不再使用） */
+  --g-cover-1: linear-gradient(158deg, #3b1d6e 0%, #150c25 100%);
+  --g-cover-2: linear-gradient(158deg, #5b1436 0%, #1a0a14 100%);
+  --g-cover-3: linear-gradient(158deg, #4a3410 0%, #17110a 100%);
+  --g-cover-4: linear-gradient(158deg, #0f3f34 0%, #081613 100%);
+  --g-cover-5: linear-gradient(158deg, #10305c 0%, #080f1c 100%);
+  --g-cover-6: linear-gradient(158deg, #3d1650 0%, #150a1c 100%);
+
+  /* ==================== 圆角 ==================== */
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-btn: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-tag: 999px;
+  --r-full: 999px;
+
+  /* ==================== 间距（4 的倍数） ==================== */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+
+  /* ==================== 字号 / 字重 ==================== */
+  /* 字号阶：11 / 12 / 13 / 14 / 16 / 18 / 22 / 28 / 34 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 16px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+  --fs-3xl: 34px;
+
+  --lh-tight: 1.25;
+  --lh-base: 1.5;
+  --lh-loose: 1.72;
+
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* ==================== 动效 ==================== */
+  --d-fast: 150ms;
+  --d-base: 250ms;
+  --d-slow: 400ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ==================== 阴影（浮起 / 弹窗 / 悬浮） ==================== */
+  --sh-1: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --sh-2: 0 10px 28px rgba(0, 0, 0, 0.55);
+  --sh-3: 0 18px 48px rgba(0, 0, 0, 0.62);
+  --sh-glow: 0 0 0 3px rgba(168, 85, 247, 0.22);
+  --sh-glow-brand: 0 8px 26px rgba(139, 92, 246, 0.28);
+  --sh-glow-gold: 0 0 22px rgba(232, 185, 87, 0.28);
+  --sh-glow-accent: 0 8px 22px rgba(217, 70, 239, 0.26);
+
+  /* ==================== 字体族 ==================== */
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, serif;
+  --font-sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-num: "SF Mono", "DIN Alternate", ui-monospace, "Cascadia Mono", monospace;
+
+  /* ==================== 布局尺寸 ==================== */
+  --page-x: var(--sp-4);
+  --nav-h: 46px;
+  --tabbar-h: 58px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --z-nav: 100;
+  --z-tabbar: 100;
+  --z-actionbar: 200;
+  --z-fab: 150;
+  --z-popup: 2000;
+}
+
+/* 极窄屏（320-359px）收缩间距，保证不溢出 */
+@media (max-width: 359px) {
+  :root {
+    --page-x: var(--sp-3);
+    --fs-2xl: 24px;
+    --fs-3xl: 30px;
+  }
+}
+
+/* 平板/大屏（> 600px）用居中窄栏模拟移动端观感 */
+@media (min-width: 600px) {
+  :root {
+    --page-max: 480px;
+  }
+}

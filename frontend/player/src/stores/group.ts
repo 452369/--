@@ -1,0 +1,122 @@
+/**
+ * 拼局 store：详情、可用时段、我的拼局、报名/退出
+ */
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import { groupApi } from '@/api'
+import type { GroupCreateParams, GroupQuery, GroupSlotVO, GroupVO } from '@/api/types'
+import { asList } from '@/utils/normalize'
+
+export const useGroupStore = defineStore('group', () => {
+  const detail = ref<GroupVO | null>(null)
+  const detailLoading = ref(false)
+  const slots = ref<GroupSlotVO[]>([])
+  const slotsLoading = ref(false)
+  const myGroups = ref<GroupVO[]>([])
+  /** 已报名过的拼局 id（本地即时反馈，服务端为准） */
+  const joinedIds = ref<number[]>([])
+  const submitting = ref(false)
+
+  /** 拼局详情 */
+  async function fetchDetail(id: number | string): Promise<GroupVO> {
+    detailLoading.value = true
+    try {
+      const data = await groupApi.detail(id)
+      detail.value = data
+      if (data?.joined || data?.joinedFlag) markJoined(data.id)
+      return data
+    } finally {
+      detailLoading.value = false
+    }
+  }
+
+  /** 可用时段（按剧本时长与已有拼局计算） */
+  async function fetchSlots(scriptId: number | string, date: string): Promise<GroupSlotVO[]> {
+    slotsLoading.value = true
+    try {
+      const data = await groupApi.slots({ scriptId, date })
+      slots.value = asList<GroupSlotVO>(data)
+      return slots.value
+    } finally {
+      slotsLoading.value = false
+    }
+  }
+
+  /** 我的拼局 */
+  async function fetchMine(params: GroupQuery = { page: 1, size: 20, mine: true }): Promise<GroupVO[]> {
+    const data = await groupApi.page({ ...params, mine: true })
+    myGroups.value = data?.records ?? asList<GroupVO>(data)
+    return myGroups.value
+  }
+
+  /** 发起拼局 */
+  async function createGroup(payload: GroupCreateParams): Promise<GroupVO> {
+    submitting.value = true
+    try {
+      return await groupApi.create(payload)
+    } finally {
+      submitting.value = false
+    }
+  }
+
+  function markJoined(id: number): void {
+    if (!joinedIds.value.includes(id)) joinedIds.value = [...joinedIds.value, id]
+  }
+
+  function isJoined(id?: number | string): boolean {
+    if (id === undefined || id === null) return false
+    return joinedIds.value.includes(Number(id))
+  }
+
+  /** 报名 */
+  async function join(id: number | string): Promise<GroupVO> {
+    const data = await groupApi.join(id)
+    markJoined(Number(id))
+    if (detail.value && Number(detail.value.id) === Number(id)) {
+      detail.value = { ...detail.value, ...data, currentPlayers: data?.currentPlayers ?? (detail.value.currentPlayers ?? 0) + 1 }
+    }
+    return data
+  }
+
+  /** 退出 */
+  async function quit(id: number | string): Promise<void> {
+    await groupApi.quit(id)
+    joinedIds.value = joinedIds.value.filter((item) => item !== Number(id))
+  }
+
+  /** 取消/解散 */
+  async function cancel(id: number | string, reason?: string): Promise<void> {
+    await groupApi.cancel(id, reason)
+  }
+
+  /** 锁局 */
+  async function lock(id: number | string): Promise<void> {
+    await groupApi.lock(id)
+  }
+
+  /** 转整车 */
+  async function fullCar(id: number | string): Promise<void> {
+    await groupApi.fullCar(id)
+  }
+
+  return {
+    detail,
+    detailLoading,
+    slots,
+    slotsLoading,
+    myGroups,
+    joinedIds,
+    submitting,
+    fetchDetail,
+    fetchSlots,
+    fetchMine,
+    createGroup,
+    join,
+    quit,
+    cancel,
+    lock,
+    fullCar,
+    isJoined,
+    markJoined,
+  }
+})

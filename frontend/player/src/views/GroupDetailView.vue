@@ -1,0 +1,398 @@
+<!-- 拼局详情：成员头像墙 + 倒计时 + 报名/退出 + 状态说明 -->
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { GroupMemberVO } from '@/api/types'
+import { useGroupStore } from '@/stores/group'
+import { useUserStore } from '@/stores/user'
+import { formatDateTime, formatMoney, toNum } from '@/utils/format'
+import { confirm, toastSuccess } from '@/utils/toast'
+import { toAvatarItem, userNameOf } from '@/utils/user'
+
+const route = useRoute()
+const router = useRouter()
+const groupStore = useGroupStore()
+const userStore = useUserStore()
+
+const groupId = computed(() => String(route.params.id ?? ''))
+const acting = ref(false)
+
+const detail = computed(() => groupStore.detail)
+const need = computed(() => Math.max(1, toNum(detail.value?.needPlayers, 6)))
+const current = computed(() => toNum(detail.value?.currentPlayers))
+const percent = computed(() => Math.min(100, Math.round((current.value / need.value) * 100)))
+const remaining = computed(() => Math.max(0, need.value - current.value))
+const isWaiting = computed(() => ['WAITING_FORMING', 'FORMING'].includes(String(detail.value?.status)))
+const joined = computed(() => groupStore.isJoined(groupId.value) || Boolean(detail.value?.joined))
+const isInitiator = computed(
+  () => Boolean(userStore.profile?.id) && Number(detail.value?.initiatorId) === Number(userStore.profile?.id),
+)
+
+const members = computed<GroupMemberVO[]>(() => detail.value?.members ?? [])
+
+/** 成员头像墙：有真实成员用真实昵称与头像，否则按已报名人数生成占位 */
+const memberList = computed(() => {
+  if (members.value.length) return members.value
+  return Array.from({ length: current.value }, (_, index) => ({
+    nickname: index === 0 ? detail.value?.initiatorName || '发起人' : `玩家${index + 1}`,
+    userId: index
+  }))
+})
+
+const canJoin = computed(() => isWaiting.value && remaining.value > 0 && !joined.value && !acting.value)
+
+async function load(): Promise<void> {
+  try {
+    await groupStore.fetchDetail(groupId.value)
+  } catch {
+    /* 错误已统一提示 */
+  }
+}
+
+async function onJoin(): Promise<void> {
+  if (!userStore.isLogin) {
+    void router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
+  }
+  acting.value = true
+  try {
+    await groupStore.join(groupId.value)
+    toastSuccess('报名成功，进度条已更新')
+    await load()
+  } finally {
+    acting.value = false
+  }
+}
+
+async function onQuit(): Promise<void> {
+  const ok = await confirm({ title: '退出拼局', message: '确定要退出这场拼局吗？名额将释放给其他玩家。', danger: true })
+  if (!ok) return
+  acting.value = true
+  try {
+    await groupStore.quit(groupId.value)
+    toastSuccess('已退出拼局')
+    await load()
+  } finally {
+    acting.value = false
+  }
+}
+
+async function onCancel(): Promise<void> {
+  const ok = await confirm({ title: '解散拼局', message: '解散后本场拼局将关闭，确定继续吗？', danger: true })
+  if (!ok) return
+  acting.value = true
+  try {
+    await groupStore.cancel(groupId.value, '发起人主动解散')
+    toastSuccess('拼局已解散')
+    await load()
+  } finally {
+    acting.value = false
+  }
+}
+
+async function onFullCar(): Promise<void> {
+  const ok = await confirm({ title: '转整车预约', message: '将按整车预约下单，未成团时也可开台，确定转换吗？' })
+  if (!ok) return
+  acting.value = true
+  try {
+    await groupStore.fullCar(groupId.value)
+    toastSuccess('已转为整车预约')
+    await load()
+  } finally {
+    acting.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<template>
+  <div class="group-detail page page--actionbar">
+    <NavBar title="拼局详情" />
+
+    <SkeletonList v-if="groupStore.detailLoading && !detail" :count="2" variant="card" />
+    <ErrorState v-else-if="!detail" message="拼局不存在或已解散" @retry="load" />
+
+    <template v-else>
+      <header class="group-detail__hero hero">
+        <div class="glow-orb group-detail__orb" />
+        <div class="row--between">
+          <h1 class="group-detail__name serif ellipsis">{{ detail.scriptName || '拼局 #' + detail.id }}</h1>
+          <StatusTag kind="group" :value="detail.status" dot size="md" />
+        </div>
+        <p class="group-detail__no">拼局编号 {{ detail.groupNo || detail.id }}</p>
+
+        <div class="group-detail__progress">
+          <div class="group-detail__progress-head">
+            <span>已报名 <b class="num">{{ current }}</b> / {{ need }} 人</span>
+            <span class="num">{{ percent }}%</span>
+          </div>
+          <div class="group-detail__bar" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
+            <span class="group-detail__bar-inner" :style="{ width: percent + '%' }" />
+          </div>
+          <p class="group-detail__remain">
+            {{ remaining > 0 ? '还差 ' + remaining + ' 人成团' : '人数已满，等待锁局' }}
+          </p>
+        </div>
+
+        <div class="group-detail__countdown">
+          <CountDown v-if="isWaiting" :target="detail.deadlineAt" prefix="距报名截止" boxed />
+          <span v-else class="text-secondary">开团时间 {{ formatDateTime(detail.startTime) }}</span>
+        </div>
+      </header>
+
+      <div class="group-detail__body">
+        <!-- 成员头像墙 -->
+        <section class="card">
+          <SectionTitle title="已报名玩家" :subtitle="current + '/' + need" :arrow="false" />
+          <div class="group-detail__wall">
+            <div v-for="(m, index) in memberList" :key="index" class="wall-item">
+              <AvatarStack :users="[toAvatarItem(m as any)]" :size="40" />
+              <span class="wall-item__name ellipsis">{{ userNameOf(m as any) }}</span>
+              <span v-if="index === 0" class="wall-item__role">发起人</span>
+            </div>
+            <div v-for="slot in Math.min(remaining, 6)" :key="'empty-' + slot" class="wall-item is-empty">
+              <span class="wall-item__empty">
+                <van-icon name="plus" size="16" />
+              </span>
+              <span class="wall-item__name">待加入</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 场次信息 -->
+        <section class="card group-detail__info">
+          <SectionTitle title="场次信息" :arrow="false" />
+          <div class="info-row">
+            <span>开局日期</span>
+            <span class="num">{{ detail.groupDate || '--' }}</span>
+          </div>
+          <div class="info-row">
+            <span>时段</span>
+            <span>{{ detail.timeSlotName || '--' }} {{ (detail.startTime || '').slice(11, 16) }}-{{ (detail.endTime || '').slice(11, 16) }}</span>
+          </div>
+          <div class="info-row">
+            <span>房间</span>
+            <span>{{ detail.roomName || '开班前分配' }}</span>          </div>
+          <div class="info-row">
+            <span>单人价格</span>
+            <span class="num text-accent">{{ formatMoney(detail.pricePerPerson) }}</span>
+          </div>
+          <div class="info-row">
+            <span>发起人</span>
+            <span>{{ detail.initiatorName || '神秘玩家' }}</span>
+          </div>
+          <div v-if="detail.remark" class="info-row">
+            <span>备注</span>
+            <span class="group-detail__remark">{{ detail.remark }}</span>
+          </div>
+        </section>
+
+        <!-- 状态说明 -->
+        <section class="card group-detail__tips">
+          <SectionTitle title="拼局规则" :arrow="false" />
+          <ul>
+            <li>· 报名后名额立即占用，请在截止时间前完成支付</li>
+            <li>· 满员后系统自动锁局并生成场次，DM 由门店安排</li>
+            <li>· 开场前 24 小时可免费退出，之后退出将产生违约金</li>
+            <li>· 未成团时可按门店配置转为整车预约</li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="action-bar">
+        <van-button v-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">立即报名</van-button>
+        <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>
+        <van-button v-else round plain block disabled>{{ isWaiting ? '名额已满' : '当前状态不可报名' }}</van-button>
+
+        <van-button
+          v-if="isInitiator && ['WAITING_FORMING', 'FORMING'].includes(String(detail.status))"
+          round
+          plain
+          class="group-detail__cancel"
+          @click="onCancel"
+        >
+          解散
+        </van-button>
+        <van-button
+          v-else-if="!isWaiting && remaining > 0"
+          round
+          plain
+          class="group-detail__cancel"
+          @click="onFullCar"
+        >
+          转整车
+        </van-button>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.group-detail__hero {
+  position: relative;
+  padding: calc(var(--safe-top) + 52px) var(--page-x) var(--sp-5);
+  border-bottom-left-radius: var(--r-xl);
+  border-bottom-right-radius: var(--r-xl);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.group-detail__orb {
+  top: -40px;
+  left: -50px;
+}
+
+.group-detail__name {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+  max-width: 62%;
+}
+
+.group-detail__no {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.group-detail__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--c-w-a05);
+  border: 1px solid var(--c-border);
+}
+
+.group-detail__progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+.group-detail__progress-head b {
+  color: var(--c-brand-hover);
+  font-size: var(--fs-md);
+}
+
+.group-detail__bar {
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--c-w-a08);
+  overflow: hidden;
+}
+
+.group-detail__bar-inner {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--g-brand);
+  box-shadow: 0 0 12px var(--c-brand-a60);
+  transition: width var(--d-slow) var(--ease-spring);
+}
+
+.group-detail__remain {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.group-detail__countdown {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.group-detail__body {
+  padding: var(--sp-4) var(--page-x) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.group-detail__wall {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sp-3) var(--sp-2);
+}
+
+.wall-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.wall-item__name {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  max-width: 100%;
+}
+
+.wall-item__role {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--c-gold-soft);
+  color: var(--c-gold);
+}
+
+.wall-item__empty {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px dashed var(--c-border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-text-tertiary);
+}
+
+.wall-item.is-empty .wall-item__name {
+  color: var(--c-text-tertiary);
+}
+
+.group-detail__info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.info-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+}
+
+.info-row span:first-child {
+  color: var(--c-text-secondary);
+  flex-shrink: 0;
+}
+
+.group-detail__remark {
+  text-align: right;
+  color: var(--c-text-secondary);
+}
+
+.group-detail__tips ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  line-height: 1.6;
+}
+
+.group-detail__cancel {
+  flex-shrink: 0;
+  width: 84px;
+}
+</style>

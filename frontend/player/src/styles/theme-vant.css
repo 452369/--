@@ -1,0 +1,423 @@
+/**
+ * Vant 4 主题覆盖：把 Vant 的 CSS 变量映射到项目设计令牌。
+ *
+ * ⚠ 特异性说明：unplugin 按需引入会在运行时注入各组件样式（含它自己的 :root 变量块），
+ * 注入位置在本文之后，同优先级的 :root 声明会被它覆盖（表现为 Tabs/TabBar/Cell 出现白底）。
+ * 因此这里统一用 :root:root（特异性 0,2,0 > 0,1,0）确保设计令牌始终生效。
+ */
+:root:root {
+  /* 基础色 */
+  --van-primary-color: var(--c-brand);
+  --van-success-color: var(--c-success);
+  --van-danger-color: var(--c-danger);
+  --van-warning-color: var(--c-warning);
+  --van-blue: var(--c-info);
+  --van-background: var(--c-bg-base);
+  --van-background-2: var(--c-bg-elevated);
+  --van-background-3: var(--c-bg-elevated);
+  --van-text-color: var(--c-text-primary);
+  --van-text-color-2: var(--c-text-secondary);
+  --van-text-color-3: var(--c-text-tertiary);
+  --van-border-color: var(--c-border);
+  --van-active-color: var(--c-w-a06);
+  --van-radius-sm: var(--r-sm);
+  --van-radius-md: var(--r-md);
+  --van-radius-lg: var(--r-lg);
+  --van-radius-max: var(--r-full);
+  --van-font-size-xs: var(--fs-xs);
+  --van-font-size-sm: var(--fs-sm);
+  --van-font-size-md: var(--fs-base);
+  --van-font-size-lg: var(--fs-md);
+  --van-font-bold: var(--fw-semibold);
+
+  /* 导航栏 */
+  --van-nav-bar-height: var(--nav-h);
+  --van-nav-bar-background: transparent;
+  --van-nav-bar-title-text-color: var(--c-text-primary);
+  --van-nav-bar-title-font-size: var(--fs-md);
+  --van-nav-bar-icon-color: var(--c-text-primary);
+  --van-nav-bar-text-color: var(--c-brand);
+  --van-nav-bar-arrow-size: 18px;
+
+  /* 标签栏 */
+  --van-tabbar-height: var(--tabbar-h);
+  --van-tabbar-background: var(--c-tabbar-bg);
+  --van-tabbar-item-text-color: var(--c-text-tertiary);
+  --van-tabbar-item-active-color: var(--c-brand-hover);
+  --van-tabbar-item-active-background: transparent;
+  --van-tabbar-item-font-size: var(--fs-xs);
+
+  /* Tabs */
+  --van-tabs-nav-background: transparent;
+  --van-tab-text-color: var(--c-text-secondary);
+  --van-tab-active-text-color: var(--c-text-primary);
+  --van-tabs-bottom-bar-color: var(--c-brand);
+  --van-tabs-bottom-bar-width: 24px;
+  --van-tabs-bottom-bar-height: 3px;
+  --van-tabs-line-height: 44px;
+
+  /* 单元格 */
+  --van-cell-background: transparent;
+  --van-cell-text-color: var(--c-text-primary);
+  --van-cell-value-color: var(--c-text-secondary);
+  --van-cell-label-color: var(--c-text-tertiary);
+  --van-cell-border-color: var(--c-border);
+  --van-cell-font-size: var(--fs-base);
+  --van-cell-group-background: transparent;
+  --van-cell-group-title-color: var(--c-text-tertiary);
+  --van-cell-group-inset-padding: 0;
+  --van-cell-group-inset-radius: var(--r-lg);
+
+  /* 表单 */
+  --van-field-input-text-color: var(--c-text-primary);
+  --van-field-placeholder-text-color: var(--c-text-tertiary);
+  --van-field-label-color: var(--c-text-secondary);
+  --van-field-error-message-color: var(--c-danger);
+  --van-field-error-message-font-size: var(--fs-xs);
+
+  /* 按钮 */
+  --van-button-radius: var(--r-md);
+  --van-button-default-background: var(--c-bg-elevated);
+  --van-button-default-color: var(--c-text-primary);
+  --van-button-default-border-color: var(--c-border-strong);
+  --van-button-primary-background: var(--c-brand);
+  --van-button-primary-border-color: var(--c-brand);
+  --van-button-danger-background: var(--c-accent);
+  --van-button-danger-border-color: var(--c-accent);
+  --van-button-warning-background: var(--c-warning);
+  --van-button-success-background: var(--c-success);
+  --van-button-plain-background: transparent;
+  --van-button-normal-font-size: var(--fs-base);
+
+  /* 弹层 */
+  --van-popup-background: var(--c-bg-elevated);
+  --van-popup-round-radius: var(--r-lg);
+  --van-overlay-background: var(--c-mask);
+  --van-action-sheet-header-font-size: var(--fs-md);
+  --van-action-sheet-item-text-color: var(--c-text-primary);
+  --van-action-sheet-item-font-size: var(--fs-md);
+  --van-action-sheet-cancel-padding-color: var(--c-bg-sunken);
+  --van-action-sheet-description-color: var(--c-text-tertiary);
+
+  /* 对话框 / Toast */
+  --van-dialog-background: var(--c-bg-elevated);
+  --van-dialog-radius: var(--r-lg);
+  --van-dialog-header-font-weight: var(--fw-semibold);
+  --van-dialog-has-title-message-text-color: var(--c-text-secondary);
+  --van-dialog-confirm-button-text-color: var(--c-brand-hover);
+  --van-toast-background: var(--c-elevated-a94);
+  --van-toast-text-color: var(--c-text-primary);
+  --van-toast-radius: var(--r-md);
+  --van-toast-font-size: var(--fs-base);
+
+  /* 搜索 */
+  --van-search-background: transparent;
+  --van-search-content-background: var(--c-w-a06);
+  --van-search-input-height: 36px;
+  --van-search-left-icon-color: var(--c-text-tertiary);
+
+  /* 空态 / 骨架 / 加载 */
+  --van-empty-description-color: var(--c-text-tertiary);
+  --van-skeleton-paragraph-background: var(--c-w-a06);
+  --van-loading-spinner-color: var(--c-brand-hover);
+  --van-loading-text-color: var(--c-text-secondary);
+  --van-list-text-color: var(--c-text-tertiary);
+  --van-list-text-color: var(--c-brand-hover);
+  --van-pull-refresh-head-text-color: var(--c-text-secondary);
+
+  /* 滑块 / 评分 / 标签 / 进度 */
+  --van-slider-active-background: var(--c-brand);
+  --van-slider-active-background: var(--c-brand);
+  --van-slider-button-background: var(--c-text-primary);
+  --van-slider-button-width: 20px;
+  --van-slider-button-height: 20px;
+  --van-rate-icon-full-color: var(--c-gold);
+  --van-rate-icon-void-color: var(--c-w-a18);
+  --van-rate-icon-size: 20px;
+  --van-tag-primary-color: var(--c-brand);
+  --van-tag-success-color: var(--c-success);
+  --van-tag-danger-color: var(--c-danger);
+  --van-tag-warning-color: var(--c-warning);
+  --van-tag-default-color: var(--c-w-a10);
+  --van-tag-radius: var(--r-xs);
+  --van-progress-color: var(--c-brand);
+  --van-progress-background: var(--c-w-a08);
+  --van-progress-height: 6px;
+
+  /* 其它 */
+  --van-notice-bar-background: transparent;
+  --van-notice-bar-text-color: var(--c-text-secondary);
+  --van-badge-background: var(--c-accent);
+  --van-badge-color: var(--c-text-on-brand);
+  --van-checkbox-checked-icon-color: var(--c-brand);
+  --van-checkbox-label-color: var(--c-text-primary);
+  --van-radio-checked-icon-color: var(--c-brand);
+  --van-switch-on-background: var(--c-brand);
+  --van-switch-background: var(--c-w-a16);
+  --van-divider-border-color: var(--c-border);
+  --van-divider-text-color: var(--c-text-tertiary);
+  --van-picker-background: var(--c-bg-elevated);
+  --van-picker-option-text-color: var(--c-text-primary);
+  --van-picker-title-font-size: var(--fs-md);
+  --van-calendar-background: var(--c-bg-elevated);
+  --van-dropdown-menu-background: transparent;
+  --van-dropdown-menu-title-text-color: var(--c-text-secondary);
+  --van-dropdown-menu-title-active-text-color: var(--c-brand-hover);
+  --van-dropdown-menu-option-active-color: var(--c-brand-hover);
+  --van-dropdown-menu-background: var(--c-bg-elevated);
+  --van-steps-background: transparent;
+  --van-stepper-background: var(--c-w-a08);
+  --van-stepper-button-icon-color: var(--c-text-primary);
+  --van-stepper-input-text-color: var(--c-text-primary);
+  --van-stepper-background: var(--c-w-a06);
+  /* ---------- 容器背景兜底：任何组件都不允许在深色主题下露出白底 ---------- */
+  --van-action-bar-background: var(--c-bg-elevated);
+  --van-action-sheet-item-background: var(--c-bg-elevated);
+  --van-submit-bar-background: var(--c-bg-elevated);
+  --van-dropdown-menu-background: var(--c-bg-elevated);
+  --van-sidebar-background: var(--c-bg-elevated);
+  --van-sidebar-selected-background: var(--c-brand-soft);
+  --van-tree-select-content-background: var(--c-bg-elevated);
+  --van-tree-select-nav-background: var(--c-bg-base);
+  --van-picker-group-background: var(--c-bg-elevated);
+  --van-floating-panel-background: var(--c-bg-elevated);
+  --van-collapse-item-content-background: transparent;
+  --van-grid-item-content-background: transparent;
+  --van-index-anchor-background: var(--c-bg-elevated);
+  --van-index-anchor-sticky-background: var(--c-bg-elevated);
+  --van-card-background: var(--c-bg-elevated);
+  --van-coupon-background: var(--c-bg-elevated);
+  --van-coupon-list-background: transparent;
+  --van-calendar-background: var(--c-bg-elevated);
+  --van-calendar-selected-day-background: var(--c-brand);
+  --van-calendar-range-edge-background: var(--c-brand);
+  --van-calendar-range-middle-background-opacity: 0.16;
+  --van-share-sheet-cancel-button-background: var(--c-bg-elevated);
+  --van-signature-content-background: var(--c-bg-elevated);
+  --van-password-input-background: var(--c-bg-elevated);
+  --van-number-keyboard-background: var(--c-bg-elevated);
+  --van-number-keyboard-button-background: var(--c-bg-elevated);
+  --van-number-keyboard-key-background: transparent;
+  --van-popover-light-background: var(--c-bg-elevated);
+  --van-popover-dark-background: var(--c-elevated-a94);
+  --van-back-top-background: var(--c-brand);
+  --van-notify-primary-background: var(--c-brand);
+  --van-notify-success-background: var(--c-success);
+  --van-notify-warning-background: var(--c-warning);
+  --van-notify-danger-background: var(--c-danger);
+  --van-tag-plain-background: transparent;
+  --van-pagination-background: transparent;
+  --van-pagination-item-disabled-background: transparent;
+  --van-stepper-background: var(--c-bg-hover);
+  --van-stepper-input-disabled-background: transparent;
+  --van-slider-inactive-background: rgba(255, 255, 255, 0.12);
+  --van-checkbox-disabled-background: rgba(255, 255, 255, 0.06);
+  --van-radio-disabled-background: rgba(255, 255, 255, 0.06);
+  --van-uploader-file-background: var(--c-bg-hover);
+  --van-uploader-upload-background: var(--c-bg-hover);
+  --van-image-placeholder-background: var(--c-bg-hover);
+  --van-progress-pivot-background: var(--c-brand);
+  --van-floating-bubble-background: var(--c-brand);
+  --van-rolling-text-background: transparent;
+
+}
+
+/* ---- 组件级细节微调（变量无法覆盖的部分） ---- */
+.van-toast {
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--c-border);
+  box-shadow: var(--sh-2);
+}
+
+.van-dialog {
+  border: 1px solid var(--c-border);
+  box-shadow: var(--sh-3);
+}
+
+.van-dialog__footer .van-button {
+  background: transparent;
+  border: none;
+}
+
+.van-dialog__confirm,
+.van-dialog__confirm:active {
+  color: var(--c-brand-hover);
+}
+
+.van-popup--bottom.van-popup--round {
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+}
+
+.van-nav-bar::after {
+  display: none;
+}
+
+.van-nav-bar__title {
+  font-family: var(--font-serif);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.5px;
+}
+
+.van-tabbar {
+  border-top: 1px solid var(--c-border);
+  backdrop-filter: blur(14px);
+}
+
+.van-tabbar-item {
+  position: relative;
+  transition: color var(--d-base) var(--ease-out);
+}
+
+.van-tabbar-item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 20px;
+  height: 2px;
+  border-radius: 0 0 var(--r-full) var(--r-full);
+  background: var(--g-brand);
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.4);
+  transition: opacity var(--d-base) var(--ease-out), transform var(--d-base) var(--ease-out);
+}
+
+.van-tabbar-item--active::before {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+
+.van-tabbar-item__icon {
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+
+.van-tabs__nav {
+  gap: var(--sp-2);
+}
+
+.van-tabs__nav--line {
+  padding-bottom: var(--sp-3);
+}
+
+/* ---------- Tab 条：融入页面背景，选中态用品牌渐变下划线 ---------- */
+.van-tabs .van-tabs__nav {
+  background: transparent;
+}
+
+.van-tabs .van-tabs__line {
+  background: var(--g-brand);
+  border-radius: var(--r-full);
+}
+
+.van-tabs .van-tab {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-base);
+}
+
+.van-tabs .van-tab--active {
+  color: var(--c-text-primary);
+  font-weight: var(--fw-semibold);
+}
+
+/* ---------- TabBar：深色毛玻璃，避免滚动内容直接穿透 ---------- */
+.van-tabbar.van-tabbar {
+  left: 50%;
+  right: auto;
+  width: 100%;
+  max-width: var(--page-max, 100%);
+  transform: translateX(-50%);
+  background: var(--c-tabbar-bg);
+  backdrop-filter: blur(18px);
+  border-top: 1px solid var(--c-border-subtle);
+}
+
+/* Vant 4 把 --van-search-background 定义在 .van-search 自身（而非 :root），
+   :root 的覆盖会被组件内部声明压掉；这里用双类提高特异性并直接落到元素变量上 */
+.van-search.van-search {
+  --van-search-background: transparent;
+  --van-search-content-background: rgba(255, 255, 255, 0.06);
+  --van-search-padding: var(--sp-3) var(--page-x);
+  background: transparent;
+  padding: var(--sp-3) var(--page-x);
+}
+
+.van-search.van-search .van-search__content {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-full);
+  transition: border-color var(--d-fast) var(--ease-out);
+}
+
+.van-search__content--round:focus-within {
+  border-color: var(--c-border-brand);
+}
+
+.van-search .van-field__control {
+  color: var(--c-text-primary);
+}
+
+.van-search .van-field__control::placeholder {
+  color: var(--c-text-tertiary);
+}
+
+.van-cell::after {
+  border-color: var(--c-border);
+}
+
+.van-button {
+  font-weight: var(--fw-medium);
+  transition: transform var(--d-fast) var(--ease-out), opacity var(--d-fast) var(--ease-out),
+    border-color var(--d-fast) var(--ease-out), background-color var(--d-fast) var(--ease-out);
+}
+
+.van-button::before {
+  display: none;
+}
+
+.van-button:not(.van-button--disabled):active {
+  transform: scale(0.97);
+  opacity: 0.88;
+}
+
+.van-button--primary:not(.van-button--plain) {
+  background: var(--g-brand);
+  border: none;
+  color: var(--c-text-on-brand);
+}
+
+.van-button--plain.van-button--primary {
+  background: var(--c-brand-soft);
+  border-color: var(--c-border-brand);
+  color: #e9d5ff;
+}
+
+.van-button--disabled {
+  opacity: 0.42;
+}
+
+.van-button--large {
+  height: 46px;
+  font-weight: var(--fw-semibold);
+}
+
+.van-empty__image {
+  opacity: 0.85;
+}
+
+.van-skeleton__avatar,
+.van-skeleton__title,
+.van-skeleton__paragraph {
+  border-radius: var(--r-sm);
+}
+
+.van-notice-bar__wrap {
+  font-size: var(--fs-sm);
+}
+
+/* 列表加载完提示：默认继承主色会变成紫色，降为辅助灰 */
+.van-list .van-list__finished-text,
+.van-list .van-list__loading {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+}

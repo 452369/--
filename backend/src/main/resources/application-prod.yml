@@ -1,0 +1,40 @@
+spring:
+  flyway:
+    clean-disabled: true
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+# ==================== 生产安全基线 ====================
+
+# JWT 密钥：生产环境必须通过环境变量注入，未配置直接启动失败（占位符无法解析即报错）
+jwt:
+  secret: ${JWT_SECRET}
+
+# CORS：生产必须显式声明允许的前端来源，不提供任何默认值
+app:
+  cors:
+    allowed-origins: ${CORS_ORIGINS}
+
+# 接口文档不对公网暴露
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# actuator 只保留健康检查且不展示细节
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: warn
+    com.jubensha.store: info

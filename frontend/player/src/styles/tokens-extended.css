@@ -1,0 +1,85 @@
+/**
+ * 扩展设计令牌：透明度色阶 + 语义渐变
+ * —— 由 tokenize 脚本从既有字面色值归纳而来，业务组件只允许引用这里的变量。
+ * 命名规则：--c-<语义色>-a<透明度百分数>，例如 --c-brand-a55 = rgba(124,92,255,.55)
+ */
+:root {
+  /* ---------- 白色叠加层（卡片/输入框/描边底） ---------- */
+  --c-w-a03: rgba(255, 255, 255, 0.03);
+  --c-w-a04: rgba(255, 255, 255, 0.04);
+  --c-w-a05: rgba(255, 255, 255, 0.05);
+  --c-w-a06: rgba(255, 255, 255, 0.06);
+  --c-w-a07: rgba(255, 255, 255, 0.07);
+  --c-w-a08: rgba(255, 255, 255, 0.08);
+  --c-w-a09: rgba(255, 255, 255, 0.09);
+  --c-w-a10: rgba(255, 255, 255, 0.1);
+  --c-w-a12: rgba(255, 255, 255, 0.12);
+  --c-w-a14: rgba(255, 255, 255, 0.14);
+  --c-w-a16: rgba(255, 255, 255, 0.16);
+  --c-w-a18: rgba(255, 255, 255, 0.18);
+  --c-w-a94: rgba(255, 255, 255, 0.94);
+
+  /* ---------- 品牌紫透明度（描边 / 光晕 / 焦点） ---------- */
+  --c-brand-a00: rgba(124, 58, 237, 0);
+  --c-brand-a18: rgba(124, 58, 237, 0.18);
+  --c-brand-a24: rgba(124, 58, 237, 0.24);
+  --c-brand-a25: rgba(124, 58, 237, 0.25);
+  --c-brand-a28: rgba(124, 58, 237, 0.28);
+  --c-brand-a30: rgba(124, 58, 237, 0.3);
+  --c-brand-a32: rgba(124, 58, 237, 0.32);
+  --c-brand-a35: rgba(124, 58, 237, 0.35);
+  --c-brand-a45: rgba(124, 58, 237, 0.45);
+  --c-brand-a50: rgba(124, 58, 237, 0.5);
+  --c-brand-a55: rgba(124, 58, 237, 0.55);
+  --c-brand-a60: rgba(124, 58, 237, 0.6);
+
+  /* ---------- 榜单金 / 会员金透明度 ---------- */
+  --c-gold-a00: rgba(232, 185, 60, 0);
+  --c-gold-a10: rgba(232, 185, 60, 0.1);
+  --c-gold-a30: rgba(232, 185, 60, 0.3);
+  --c-gold-a32: rgba(232, 185, 60, 0.32);
+  --c-gold-a35: rgba(232, 185, 60, 0.35);
+  --c-gold-a42: rgba(232, 185, 60, 0.42);
+  --c-gold-a45: rgba(232, 185, 60, 0.45);
+  --c-gold-a50: rgba(232, 185, 60, 0.5);
+  --c-gold-a55: rgba(232, 185, 60, 0.55);
+  /** 金色底上的文字 */
+  --c-text-on-gold: #3a2a00;
+
+  /* ---------- 强调红 / 语义色透明度 ---------- */
+  --c-accent-a00: rgba(217, 70, 239, 0);
+  --c-accent-a32: rgba(217, 70, 239, 0.32);
+  --c-accent-a35: rgba(217, 70, 239, 0.35);
+  --c-accent-a40: rgba(217, 70, 239, 0.4);
+  --c-danger-a06: rgba(255, 92, 92, 0.06);
+  --c-danger-a12: rgba(255, 92, 92, 0.12);
+  --c-danger-a32: rgba(255, 92, 92, 0.32);
+  --c-success-a32: rgba(53, 192, 138, 0.32);
+  --c-warning-a32: rgba(245, 165, 36, 0.32);
+  --c-info-a32: rgba(76, 154, 255, 0.32);
+
+  /* ---------- 奖牌 / 底层遮罩 ---------- */
+  --c-silver-a35: rgba(199, 206, 222, 0.35);
+  --c-bronze-a35: rgba(208, 138, 90, 0.35);
+  --c-shadow-black-a45: rgba(0, 0, 0, 0.45);
+  --c-mask-deep-a55: rgba(8, 8, 13, 0.55);
+  --c-nav-bg-a88: rgba(11, 11, 18, 0.88);
+  --c-elevated-a94: rgba(22, 22, 31, 0.94);
+  --c-actionbar-bg: rgba(14, 13, 22, 0.94);
+  --c-tabbar-bg: rgba(17, 16, 26, 0.92);
+
+  /* ---------- 语义渐变（会员卡 / 积分卡 / 领奖台） ---------- */
+  --g-member-card: linear-gradient(140deg, #2a1f5e 0%, #141826 58%, #1d1636 100%);
+  --g-balance-card: linear-gradient(140deg, #2a1f5e 0%, #141826 60%, #1d1636 100%);
+  --g-points-card: linear-gradient(140deg, #2b1f14 0%, #141826 62%, #1f1a2e 100%);
+  --g-podium-1: linear-gradient(170deg, var(--c-gold-a20) 0%, var(--c-elevated-a40) 70%);
+  --g-surface-fade: linear-gradient(120deg, var(--c-gold-a16) 0%, var(--c-elevated-a00) 58%);
+  --g-podium-2: linear-gradient(170deg, var(--c-silver-a35) 0%, var(--c-elevated-a40) 70%);
+  --g-podium-3: linear-gradient(170deg, var(--c-bronze-a35) 0%, var(--c-elevated-a40) 70%);
+
+  /* 领奖台补充透明度（供上方渐变引用） */
+  --c-gold-a16: rgba(232, 185, 60, 0.16);
+  --c-gold-a20: rgba(232, 185, 60, 0.2);
+  --c-elevated-a00: rgba(22, 22, 31, 0);
+  --c-elevated-a40: rgba(22, 22, 31, 0.4);
+}

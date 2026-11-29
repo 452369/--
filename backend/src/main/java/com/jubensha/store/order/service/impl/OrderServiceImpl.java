@@ -1,0 +1,818 @@
+package com.jubensha.store.order.service.impl;
+
+import com.jubensha.store.order.service.OrderService;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.jubensha.store.common.enums.ErrorCode;
+import com.jubensha.store.common.exception.BizException;
+import com.jubensha.store.common.lock.DistributedLock;
+import com.jubensha.store.common.result.PageQuery;
+import com.jubensha.store.common.result.PageResult;
+import com.jubensha.store.common.util.IdGenerator;
+import com.jubensha.store.common.util.MoneyUtils;
+import com.jubensha.store.community.entity.Review;
+import com.jubensha.store.community.mapper.ReviewMapper;
+import com.jubensha.store.group.entity.GroupMember;
+import com.jubensha.store.group.entity.ScriptGroup;
+import com.jubensha.store.group.enums.GroupMemberRole;
+import com.jubensha.store.group.enums.GroupMemberStatus;
+import com.jubensha.store.group.mapper.GroupMemberMapper;
+import com.jubensha.store.group.mapper.ScriptGroupMapper;
+import com.jubensha.store.marketing.service.CouponService;
+import com.jubensha.store.member.entity.Member;
+import com.jubensha.store.member.entity.MemberLevel;
+import com.jubensha.store.member.enums.BalanceFlowType;
+import com.jubensha.store.member.enums.PointsFlowType;
+import com.jubensha.store.member.mapper.MemberLevelMapper;
+import com.jubensha.store.member.service.MemberService;
+import com.jubensha.store.order.dto.OrderCreateDTO;
+import com.jubensha.store.order.dto.OrderPlayerDTO;
+import com.jubensha.store.order.dto.OrderPreviewDTO;
+import com.jubensha.store.order.dto.OrderQueryDTO;
+import com.jubensha.store.order.dto.PayDTO;
+import com.jubensha.store.order.dto.PaymentCallbackDTO;
+import com.jubensha.store.order.dto.RefundDTO;
+import com.jubensha.store.order.entity.Order;
+import com.jubensha.store.order.entity.OrderPlayer;
+import com.jubensha.store.order.entity.PaymentRecord;
+import com.jubensha.store.order.entity.RefundRecord;
+import com.jubensha.store.order.enums.OrderEvent;
+import com.jubensha.store.order.enums.OrderStatus;
+import com.jubensha.store.order.enums.OrderType;
+import com.jubensha.store.order.enums.PayChannel;
+import com.jubensha.store.order.enums.PaymentStatus;
+import com.jubensha.store.order.event.OrderCancelledEvent;
+import com.jubensha.store.order.event.OrderPaidEvent;
+import com.jubensha.store.order.mapper.OrderMapper;
+import com.jubensha.store.order.mapper.OrderPlayerMapper;
+import com.jubensha.store.order.mapper.PaymentRecordMapper;
+import com.jubensha.store.order.mapper.RefundRecordMapper;
+import com.jubensha.store.order.service.payment.PaymentGatewayFactory;
+import com.jubensha.store.order.service.settlement.SettlementContext;
+import com.jubensha.store.order.service.settlement.SettlementContextBuilder;
+import com.jubensha.store.order.service.settlement.SettlementEngine;
+import com.jubensha.store.order.statemachine.OrderStateMachine;
+import com.jubensha.store.order.vo.OrderDetailVO;
+import com.jubensha.store.order.vo.OrderPlayerVO;
+import com.jubensha.store.order.vo.OrderVO;
+import com.jubensha.store.order.vo.PaymentVO;
+import com.jubensha.store.order.vo.RefundVO;
+import com.jubensha.store.order.vo.SettlementVO;
+import com.jubensha.store.script.entity.Script;
+import com.jubensha.store.script.mapper.ScriptMapper;
+import com.jubensha.store.session.entity.PlaySession;
+import com.jubensha.store.session.mapper.PlaySessionMapper;
+import com.jubensha.store.system.enums.MessageType;
+import com.jubensha.store.system.service.MessageService;
+import com.jubensha.store.system.service.SystemConfigService;
+import com.jubensha.store.user.mapper.SysUserMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 订单服务：试算、下单、支付、取消、退款、回调。
+ *
+ * <p><b>幂等设计（三层）：</b></p>
+ * <ol>
+ *   <li>接口层：{@code @Idempotent} + Redis SETNX（X-Idem-Key）</li>
+ *   <li>存储层：od_payment_record.idempotent_key 唯一索引</li>
+ *   <li>业务层：状态机前置校验（已支付订单不允许再次支付）</li>
+ * </ol>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class OrderServiceImpl implements OrderService {
+
+    private final OrderMapper orderMapper;
+    private final OrderPlayerMapper orderPlayerMapper;
+    private final PaymentRecordMapper paymentRecordMapper;
+    private final RefundRecordMapper refundRecordMapper;
+    private final ScriptGroupMapper scriptGroupMapper;
+    private final GroupMemberMapper groupMemberMapper;
+    private final ScriptMapper scriptMapper;
+    private final PlaySessionMapper playSessionMapper;
+    private final ReviewMapper reviewMapper;
+    private final SysUserMapper sysUserMapper;
+    private final MemberLevelMapper memberLevelMapper;
+
+    private final SettlementEngine settlementEngine;
+    private final SettlementContextBuilder contextBuilder;
+    private final MemberService memberService;
+    private final CouponService couponService;
+    private final MessageService messageService;
+    private final SystemConfigService configService;
+    private final OrderStateMachine orderStateMachine;
+    private final com.jubensha.store.order.service.payment.PaymentGatewayFactory paymentGatewayFactory;
+    private final DistributedLock distributedLock;
+    private final ApplicationEventPublisher eventPublisher;
+
+    // ==================== 试算 ====================
+
+    /**
+     * 结算试算（不落库）：用于下单前/支付前展示"原价 → 折扣 → 券 → 积分 → 应付"。
+     */
+    public SettlementVO preview(OrderPreviewDTO dto, Long userId) {
+        BigDecimal unitPrice = null;
+        Integer players = dto.getPlayerCount();
+        if (dto.getGroupId() != null) {
+            ScriptGroup group = scriptGroupMapper.selectById(dto.getGroupId());
+            if (group != null) {
+                unitPrice = group.getPricePerPerson();
+            }
+        }
+        SettlementContext context = contextBuilder.build(userId, dto.getScriptId(), players, unitPrice,
+                dto.getMemberCouponId(), dto.getPointsUsed(), true);
+        return settlementEngine.settle(context);
+    }
+
+    // ==================== 下单 ====================
+
+    @Transactional(rollbackFor = Exception.class)
+    public OrderDetailVO create(OrderCreateDTO dto, Long userId) {
+        Script script = scriptMapper.selectById(dto.getScriptId());
+        if (script == null) {
+            throw new BizException(ErrorCode.SCRIPT_NOT_FOUND);
+        }
+        validatePlayerCount(script, dto.getPlayerCount());
+
+        BigDecimal unitPrice = script.getPrice();
+        String sessionStart = null;
+        if (dto.getGroupId() != null) {
+            ScriptGroup group = scriptGroupMapper.selectById(dto.getGroupId());
+            if (group != null) {
+                unitPrice = group.getPricePerPerson();
+            }
+        }
+        SettlementContext context = contextBuilder.build(userId, dto.getScriptId(), dto.getPlayerCount(),
+                unitPrice, dto.getMemberCouponId(), dto.getPointsUsed(), false);
+        SettlementVO settlement = settlementEngine.settle(context);
+        if (context.getCouponRejectedReason() != null && dto.getMemberCouponId() != null) {
+            throw new BizException(ErrorCode.PARAM_ERROR, context.getCouponRejectedReason());
+        }
+
+        Member member = memberService.findByUserId(userId);
+        Order order = new Order();
+        order.setOrderNo(IdGenerator.next(IdGenerator.ORDER));
+        order.setUserId(userId);
+        order.setMemberId(member == null ? null : member.getId());
+        order.setOrderType(dto.getOrderType() == null ? OrderType.GROUP
+                : OrderType.valueOf(dto.getOrderType().toUpperCase()));
+        order.setGroupId(dto.getGroupId());
+        order.setScriptId(dto.getScriptId());
+        order.setSessionId(dto.getSessionId());
+        order.setContactName(dto.getContactName());
+        order.setContactPhone(dto.getContactPhone());
+        order.setPlayerCount(dto.getPlayerCount());
+        order.setUnitPrice(unitPrice);
+        order.setTotalAmount(settlement.getTotalAmount());
+        order.setLevelDiscount(settlement.getLevelDiscount());
+        order.setCouponAmount(settlement.getCouponAmount());
+        order.setPointsDeduct(settlement.getPointsDeduct());
+        order.setPromotionAmount(settlement.getPromotionAmount());
+        order.setPayAmount(settlement.getPayAmount());
+        order.setPaidAmount(MoneyUtils.ZERO);
+        order.setRefundAmount(MoneyUtils.ZERO);
+        order.setMemberCouponId(dto.getMemberCouponId());
+        order.setPointsUsed(settlement.getPointsUsed());
+        order.setPointsEarned(0);
+        order.setStatus(OrderStatus.PENDING_PAY);
+        order.setExpireAt(LocalDateTime.now()
+                .plusMinutes(configService.getInt("order.pay.timeout.minutes", 15)));
+        if (dto.getSessionId() != null) {
+            PlaySession session = playSessionMapper.selectById(dto.getSessionId());
+            order.setSessionStartTime(session == null ? null : session.getStartTime());
+        }
+        order.setRemark(dto.getRemark());
+        orderMapper.insert(order);
+
+        // 玩家明细：优先使用前端提交的名单，否则用联系人补齐
+        List<OrderPlayerDTO> players = dto.getPlayers();
+        if (players == null || players.isEmpty()) {
+            players = new ArrayList<>();
+            OrderPlayerDTO leader = new OrderPlayerDTO();
+            leader.setPlayerName(dto.getContactName());
+            leader.setPhone(dto.getContactPhone());
+            leader.setSeatNo("A1");
+            leader.setLeader(true);
+            players.add(leader);
+        }
+        int index = 1;
+        for (OrderPlayerDTO playerDto : players) {
+            OrderPlayer player = new OrderPlayer();
+            player.setOrderId(order.getId());
+            player.setUserId(index == 1 ? userId : null);
+            player.setPlayerName(playerDto.getPlayerName());
+            player.setPhone(playerDto.getPhone());
+            player.setSeatNo(playerDto.getSeatNo() == null ? "A" + index : playerDto.getSeatNo());
+            player.setIsLeader(Boolean.TRUE.equals(playerDto.getLeader()) || index == 1 ? 1 : 0);
+            orderPlayerMapper.insert(player);
+            index++;
+        }
+        log.info("订单创建成功 orderNo={} userId={} 应付={}", order.getOrderNo(), userId, order.getPayAmount());
+        return detail(order.getId(), userId, false);
+    }
+
+    /** 拼局满员时批量生成订单（一人一单，各自支付） */
+    @Transactional(rollbackFor = Exception.class)
+    public void createOrdersForGroup(ScriptGroup group, Script script, List<GroupMember> members) {
+        for (GroupMember member : members) {
+            if (member.getOrderId() != null) {
+                continue;
+            }
+            SettlementContext context = contextBuilder.build(member.getUserId(), group.getScriptId(), 1,
+                    group.getPricePerPerson(), null, 0, false);
+            SettlementVO settlement = settlementEngine.settle(context);
+            Member memberInfo = memberService.findByUserId(member.getUserId());
+
+            Order order = new Order();
+            order.setOrderNo(IdGenerator.next(IdGenerator.ORDER));
+            order.setUserId(member.getUserId());
+            order.setMemberId(memberInfo == null ? null : memberInfo.getId());
+            order.setOrderType(OrderType.GROUP);
+            order.setGroupId(group.getId());
+            order.setScriptId(group.getScriptId());
+            order.setSessionId(group.getSessionId());
+            order.setContactName(resolveNickname(member.getUserId()));
+            order.setContactPhone("");
+            order.setPlayerCount(1);
+            order.setUnitPrice(group.getPricePerPerson());
+            order.setTotalAmount(settlement.getTotalAmount());
+            order.setLevelDiscount(settlement.getLevelDiscount());
+            order.setCouponAmount(settlement.getCouponAmount());
+            order.setPointsDeduct(settlement.getPointsDeduct());
+            order.setPromotionAmount(settlement.getPromotionAmount());
+            order.setPayAmount(settlement.getPayAmount());
+            order.setPaidAmount(MoneyUtils.ZERO);
+            order.setRefundAmount(MoneyUtils.ZERO);
+            order.setPointsUsed(0);
+            order.setPointsEarned(0);
+            order.setStatus(OrderStatus.PENDING_PAY);
+            order.setExpireAt(LocalDateTime.now()
+                    .plusMinutes(configService.getInt("order.pay.timeout.minutes", 15)));
+            order.setSessionStartTime(group.getStartTime());
+            order.setRemark("拼局《" + script.getName() + "》自动生成");
+            orderMapper.insert(order);
+
+            member.setOrderId(order.getId());
+            groupMemberMapper.updateById(member);
+            messageService.send(member.getUserId(), MessageType.GROUP_FORMED, "拼局已成团，请尽快支付",
+                    "《" + script.getName() + "》" + group.getGroupNo() + " 已满员，请在 "
+                            + order.getExpireAt() + " 前完成支付，超时订单将自动取消。", group.getId());
+        }
+    }
+
+    // ==================== 查询 ====================
+
+    public PageResult<OrderVO> page(OrderQueryDTO query, Long currentUserId, boolean admin) {
+        expireTimeoutOrders();
+        LambdaQueryWrapper<Order> wrapper = Wrappers.<Order>lambdaQuery()
+                .eq(query.getStatus() != null && !query.getStatus().isBlank(), Order::getStatus,
+                        query.getStatus() == null ? null : OrderStatus.valueOf(query.getStatus().toUpperCase()))
+                .like(query.getOrderNo() != null && !query.getOrderNo().isBlank(), Order::getOrderNo, query.getOrderNo())
+                .ge(query.getStartDate() != null, Order::getCreatedAt,
+                        query.getStartDate() == null ? null : query.getStartDate().atStartOfDay())
+                .lt(query.getEndDate() != null, Order::getCreatedAt,
+                        query.getEndDate() == null ? null : query.getEndDate().plusDays(1).atStartOfDay());
+        if (Boolean.TRUE.equals(query.getMine()) || !admin) {
+            wrapper.eq(Order::getUserId, currentUserId);
+        } else if (query.getUserId() != null) {
+            wrapper.eq(Order::getUserId, query.getUserId());
+        }
+        wrapper.orderByDesc(Order::getId);
+        Page<Order> page = orderMapper.selectPage(query.toPage(Order.class, "id"), wrapper);
+        List<OrderVO> records = assembleList(page.getRecords());
+        return new PageResult<>(records, page.getTotal(), page.getCurrent(), page.getSize());
+    }
+
+    public OrderDetailVO detail(Long id, Long currentUserId, boolean admin) {
+        Order order = require(id);
+        if (!admin && !Objects.equals(order.getUserId(), currentUserId)) {
+            throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
+        }
+        OrderDetailVO vo = new OrderDetailVO();
+        OrderVO base = assembleList(List.of(order)).get(0);
+        org.springframework.beans.BeanUtils.copyProperties(base, vo);
+        vo.setLevelDiscount(order.getLevelDiscount());
+        vo.setCouponAmount(order.getCouponAmount());
+        vo.setPointsDeduct(order.getPointsDeduct());
+        vo.setPointsUsed(order.getPointsUsed());
+        vo.setPointsEarned(order.getPointsEarned());
+        vo.setRemark(order.getRemark());
+        vo.setCancelReason(order.getCancelReason());
+        vo.setCancelledAt(order.getCancelledAt());
+        vo.setFinishedAt(order.getFinishedAt());
+        if (order.getMemberCouponId() != null) {
+            vo.setCouponName(couponService.mine(order.getUserId(), null, new PageQuery()).getRecords().stream()
+                    .filter(c -> c.getId().equals(order.getMemberCouponId()))
+                    .map(c -> c.getName()).findFirst().orElse("优惠券"));
+        }
+        vo.setPlayers(orderPlayerMapper.selectList(Wrappers.<OrderPlayer>lambdaQuery()
+                        .eq(OrderPlayer::getOrderId, id)).stream().map(player -> {
+                    OrderPlayerVO playerVo = new OrderPlayerVO();
+                    playerVo.setId(player.getId());
+                    playerVo.setPlayerName(player.getPlayerName());
+                    playerVo.setPhone(player.getPhone());
+                    playerVo.setSeatNo(player.getSeatNo());
+                    playerVo.setLeader(player.getIsLeader() != null && player.getIsLeader() == 1);
+                    return playerVo;
+                }).toList());
+        vo.setPayments(paymentRecordMapper.selectList(Wrappers.<PaymentRecord>lambdaQuery()
+                        .eq(PaymentRecord::getOrderId, id).orderByDesc(PaymentRecord::getId)).stream()
+                .map(this::toPaymentVo).toList());
+        vo.setRefunds(refundRecordMapper.selectList(Wrappers.<RefundRecord>lambdaQuery()
+                        .eq(RefundRecord::getOrderId, id).orderByDesc(RefundRecord::getId)).stream()
+                .map(this::toRefundVo).toList());
+        return vo;
+    }
+
+    public PageResult<PaymentVO> payments(Long orderId, PageQuery query) {
+        Page<PaymentRecord> page = paymentRecordMapper.selectPage(query.toPage(PaymentRecord.class, "id"),
+                Wrappers.<PaymentRecord>lambdaQuery().eq(PaymentRecord::getOrderId, orderId)
+                        .orderByDesc(PaymentRecord::getId));
+        return PageResult.of(page, this::toPaymentVo);
+    }
+
+    // ==================== 支付 ====================
+
+    /**
+     * 支付订单。幂等：同一订单重复支付会被状态机拦截，返回 40003 而不是重复扣款。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public OrderDetailVO pay(Long orderId, PayDTO dto, Long userId) {
+        String lockKey = "jbs:lock:order:" + orderId;
+        return distributedLock.executeWithLock(lockKey, 5, 20, () -> doPay(orderId, dto, userId));
+    }
+
+    private OrderDetailVO doPay(Long orderId, PayDTO dto, Long userId) {
+        Order order = require(orderId);
+        if (!Objects.equals(order.getUserId(), userId)) {
+            throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
+        }
+        if (order.getStatus() == OrderStatus.PAID || order.getStatus() == OrderStatus.COMPLETED) {
+            throw new BizException(ErrorCode.ORDER_ALREADY_PAID);
+        }
+        if (order.getStatus() != OrderStatus.PENDING_PAY) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                    "订单当前状态为「" + order.getStatus().getLabel() + "」，无法支付");
+        }
+        if (order.getExpireAt() != null && order.getExpireAt().isBefore(LocalDateTime.now())) {
+            cancelInternal(order, "支付超时自动关闭", OrderEvent.TIMEOUT);
+            throw new BizException(ErrorCode.ORDER_EXPIRED);
+        }
+
+        PayChannel channel = parseChannel(dto.getPayType());
+
+        // 支付前允许调整券与积分，重新结算
+        if (dto.getMemberCouponId() != null || dto.getPointsUsed() != null) {
+            SettlementContext context = contextBuilder.build(userId, order.getScriptId(), order.getPlayerCount(),
+                    order.getUnitPrice(), dto.getMemberCouponId(), dto.getPointsUsed(), false);
+            SettlementVO settlement = settlementEngine.settle(context);
+            if (context.getCouponRejectedReason() != null && dto.getMemberCouponId() != null) {
+                throw new BizException(ErrorCode.PARAM_ERROR, context.getCouponRejectedReason());
+            }
+            order.setTotalAmount(settlement.getTotalAmount());
+            order.setLevelDiscount(settlement.getLevelDiscount());
+            order.setCouponAmount(settlement.getCouponAmount());
+            order.setPointsDeduct(settlement.getPointsDeduct());
+            order.setPromotionAmount(settlement.getPromotionAmount());
+            order.setPayAmount(settlement.getPayAmount());
+            order.setMemberCouponId(dto.getMemberCouponId());
+            order.setPointsUsed(settlement.getPointsUsed());
+        }
+
+        BigDecimal payAmount = MoneyUtils.scale(order.getPayAmount());
+
+        // 余额支付：先扣款再落流水，余额不足直接失败
+        if (channel == PayChannel.BALANCE) {
+            if (order.getMemberId() == null) {
+                Member member = memberService.findByUserId(userId);
+                if (member == null) {
+                    throw new BizException(ErrorCode.MEMBER_NOT_FOUND, "请先开通会员后再使用余额支付");
+                }
+                order.setMemberId(member.getId());
+            }
+            memberService.decrease(order.getMemberId(), payAmount, BalanceFlowType.CONSUME,
+                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 消费扣款", userId);
+        }
+
+        String tradeNo = channel == PayChannel.BALANCE
+                ? null : paymentGatewayFactory.resolve(channel).prepay(order.getOrderNo(), payAmount);
+
+        PaymentRecord payment = new PaymentRecord();
+        payment.setPaymentNo(IdGenerator.next(IdGenerator.PAYMENT));
+        payment.setOrderId(order.getId());
+        payment.setOrderNo(order.getOrderNo());
+        payment.setChannel(channel);
+        payment.setAmount(payAmount);
+        payment.setStatus(PaymentStatus.SUCCESS);
+        payment.setIdempotentKey("PAY_" + order.getOrderNo() + "_" + System.currentTimeMillis());
+        payment.setThirdPartyNo(tradeNo);
+        payment.setCallbackAt(LocalDateTime.now());
+        paymentRecordMapper.insert(payment);
+
+        settlePaidOrder(order, channel);
+
+        // 核销券 + 扣减积分（幂等由 CouponService 内部保证）
+        if (order.getMemberCouponId() != null) {
+            couponService.use(order.getMemberCouponId(), order.getId(), userId);
+        }
+        if (order.getPointsUsed() != null && order.getPointsUsed() > 0) {
+            memberService.changePoints(order.getMemberId(), PointsFlowType.USE, -order.getPointsUsed(),
+                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 积分抵扣", userId);
+        }
+        // 消费赠送积分：实付 × 配置比例 × 等级倍率
+        int earned = calculateEarnedPoints(order);
+        if (earned > 0 && order.getMemberId() != null) {
+            memberService.changePoints(order.getMemberId(), PointsFlowType.EARN, earned,
+                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 消费赠送", userId);
+            order.setPointsEarned(earned);
+            orderMapper.updateById(order);
+        }
+        memberService.accumulateConsume(order.getMemberId(), payAmount);
+
+        // 场次座位数 + 营业额
+        if (order.getSessionId() != null) {
+            PlaySession session = playSessionMapper.selectById(order.getSessionId());
+            if (session != null) {
+                session.setSeatSold(Math.min((session.getSeatSold() == null ? 0 : session.getSeatSold())
+                        + order.getPlayerCount(), session.getSeatTotal()));
+                session.setRevenueAmount(MoneyUtils.add(session.getRevenueAmount(), payAmount));
+                playSessionMapper.updateById(session);
+            }
+        }
+
+        messageService.send(userId, MessageType.ORDER_PAID, "支付成功",
+                "订单 " + order.getOrderNo() + " 已支付 " + payAmount.toPlainString() + " 元，记得准时到场哦。",
+                order.getId());
+        eventPublisher.publishEvent(new OrderPaidEvent(order.getId(), order.getOrderNo(), userId,
+                order.getGroupId(), order.getScriptId(), order.getSessionId(), payAmount, order.getPlayerCount()));
+        log.info("订单支付成功 orderNo={} 金额={} 渠道={}", order.getOrderNo(), payAmount, channel);
+        return detail(order.getId(), userId, true);
+    }
+
+    /**
+     * 支付回调（幂等）。真实网关重复推送、网络重试都只会生效一次。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void handleCallback(PaymentCallbackDTO dto) {
+        PaymentRecord exists = paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
+                .eq(PaymentRecord::getIdempotentKey, dto.getIdempotentKey()).last("limit 1"));
+        if (exists != null) {
+            log.info("[支付回调] 幂等命中，忽略重复回调 key={}", dto.getIdempotentKey());
+            return;
+        }
+        Order order = orderMapper.selectOne(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getOrderNo, dto.getOrderNo()).last("limit 1"));
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        if (order.getStatus() == OrderStatus.PAID || order.getStatus() == OrderStatus.COMPLETED) {
+            log.info("[支付回调] 订单已支付，忽略 orderNo={}", dto.getOrderNo());
+            return;
+        }
+        BigDecimal amount = dto.getAmount() == null ? order.getPayAmount() : MoneyUtils.scale(dto.getAmount());
+        if (amount.compareTo(MoneyUtils.scale(order.getPayAmount())) != 0) {
+            throw new BizException(ErrorCode.ORDER_PAY_AMOUNT_ERROR);
+        }
+        PayChannel channel = dto.getChannel() == null ? PayChannel.MOCK : parseChannel(dto.getChannel());
+        if (!paymentGatewayFactory.resolve(channel).verifySign(dto.getOrderNo(), amount, dto.getIdempotentKey(), dto.getSign())) {
+            throw new BizException(ErrorCode.ORDER_CALLBACK_SIGN_ERROR);
+        }
+
+        PaymentRecord payment = new PaymentRecord();
+        payment.setPaymentNo(IdGenerator.next(IdGenerator.PAYMENT));
+        payment.setOrderId(order.getId());
+        payment.setOrderNo(order.getOrderNo());
+        payment.setChannel(channel);
+        payment.setAmount(amount);
+        payment.setStatus("FAIL".equalsIgnoreCase(dto.getStatus()) ? PaymentStatus.FAIL : PaymentStatus.SUCCESS);
+        payment.setIdempotentKey(dto.getIdempotentKey());
+        payment.setThirdPartyNo(dto.getThirdPartyNo());
+        payment.setCallbackBody(com.jubensha.store.common.util.JsonUtils.toJson(dto));
+        payment.setCallbackAt(LocalDateTime.now());
+        try {
+            paymentRecordMapper.insert(payment);
+        } catch (DuplicateKeyException e) {
+            log.info("[支付回调] 并发重复回调已拦截 key={}", dto.getIdempotentKey());
+            return;
+        }
+        if (payment.getStatus() == PaymentStatus.FAIL) {
+            return;
+        }
+        settlePaidOrder(order, channel);
+        if (order.getMemberCouponId() != null) {
+            couponService.use(order.getMemberCouponId(), order.getId(), order.getUserId());
+        }
+        eventPublisher.publishEvent(new OrderPaidEvent(order.getId(), order.getOrderNo(), order.getUserId(),
+                order.getGroupId(), order.getScriptId(), order.getSessionId(), amount, order.getPlayerCount()));
+    }
+
+    // ==================== 取消 / 退款 ====================
+
+    @Transactional(rollbackFor = Exception.class)
+    public void cancel(Long orderId, String reason, Long operatorId, boolean admin) {
+        Order order = require(orderId);
+        if (!admin && !Objects.equals(order.getUserId(), operatorId)) {
+            throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
+        }
+        cancelInternal(order, reason == null ? "用户主动取消" : reason, OrderEvent.CANCEL);
+    }
+
+    private void cancelInternal(Order order, String reason, OrderEvent event) {
+        if (order.getStatus() != OrderStatus.PENDING_PAY) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                    "订单当前状态为「" + order.getStatus().getLabel() + "」，无法取消");
+        }
+        order.setStatus(orderStateMachine.fire(order.getStatus(), event));
+        order.setCancelReason(reason);
+        order.setCancelledAt(LocalDateTime.now());
+        orderMapper.updateById(order);
+        couponService.release(order.getId());
+        eventPublisher.publishEvent(new OrderCancelledEvent(order.getId(), order.getUserId(), order.getGroupId(), false));
+    }
+
+    /**
+     * 退款：按「开场前 N 小时免费取消，超出按比例收违约金」规则计算。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RefundVO refund(Long orderId, RefundDTO dto, Long operatorId) {
+        Order order = require(orderId);
+        if (!order.getStatus().paid()) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "仅已支付订单可退款");
+        }
+        BigDecimal paid = MoneyUtils.nullToZero(order.getPaidAmount());
+        BigDecimal refunded = MoneyUtils.nullToZero(order.getRefundAmount());
+        BigDecimal refundable = MoneyUtils.subtract(paid, refunded);
+        if (!MoneyUtils.isPositive(refundable)) {
+            throw new BizException(ErrorCode.ORDER_REFUND_EXCEED);
+        }
+        BigDecimal amount = dto.getAmount() == null ? refundable : MoneyUtils.scale(dto.getAmount());
+        if (amount.compareTo(refundable) > 0) {
+            throw new BizException(ErrorCode.ORDER_REFUND_EXCEED);
+        }
+
+        int freeHours = configService.getInt("order.cancel.free.hours", 24);
+        BigDecimal feeRate = configService.getDecimal("order.cancel.fee.rate", new BigDecimal("0.30"));
+        BigDecimal fee = MoneyUtils.ZERO;
+        LocalDateTime sessionStart = order.getSessionStartTime();
+        if (sessionStart != null && LocalDateTime.now().isAfter(sessionStart.minusHours(freeHours))) {
+            fee = MoneyUtils.min(MoneyUtils.multiply(amount, feeRate), amount);
+        }
+
+        PaymentRecord payment = paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
+                .eq(PaymentRecord::getOrderId, orderId)
+                .eq(PaymentRecord::getStatus, PaymentStatus.SUCCESS)
+                .orderByDesc(PaymentRecord::getId).last("limit 1"));
+
+        RefundRecord record = new RefundRecord();
+        record.setRefundNo(IdGenerator.next(IdGenerator.REFUND));
+        record.setOrderId(orderId);
+        record.setPaymentId(payment == null ? null : payment.getId());
+        record.setAmount(amount);
+        record.setFee(fee);
+        record.setReason(dto.getReason());
+        record.setStatus(PaymentStatus.SUCCESS);
+        record.setChannel(payment == null ? PayChannel.BALANCE : payment.getChannel());
+        record.setOperatorId(operatorId);
+        record.setRefundedAt(LocalDateTime.now());
+        refundRecordMapper.insert(record);
+
+        // 余额支付原路退回本金
+        if (record.getChannel() == PayChannel.BALANCE && order.getMemberId() != null) {
+            memberService.increase(order.getMemberId(), amount, MoneyUtils.ZERO, BalanceFlowType.REFUND,
+                    "ORDER", orderId, "订单 " + order.getOrderNo() + " 退款", operatorId);
+        }
+        order.setRefundAmount(MoneyUtils.add(refunded, amount));
+        if (order.getRefundAmount().compareTo(paid) >= 0) {
+            order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND));
+        }
+        order.setCancelReason(dto.getReason());
+        orderMapper.updateById(order);
+
+        // 退还积分：退还抵扣积分，扣回赠送积分
+        if (order.getMemberId() != null) {
+            if (order.getPointsUsed() != null && order.getPointsUsed() > 0) {
+                memberService.changePoints(order.getMemberId(), PointsFlowType.REFUND, order.getPointsUsed(),
+                        "ORDER", orderId, "订单退款退还抵扣积分", operatorId);
+            }
+            if (order.getPointsEarned() != null && order.getPointsEarned() > 0) {
+                memberService.changePoints(order.getMemberId(), PointsFlowType.ADJUST, -order.getPointsEarned(),
+                        "ORDER", orderId, "订单退款扣回赠送积分", operatorId);
+            }
+        }
+        couponService.release(orderId);
+        if (sessionStart != null) {
+            eventPublisher.publishEvent(new OrderCancelledEvent(orderId, order.getUserId(), order.getGroupId(), true));
+        }
+        messageService.send(order.getUserId(), MessageType.ORDER_REFUNDED, "退款已处理",
+                "订单 " + order.getOrderNo() + " 已退款 " + amount.toPlainString() + " 元"
+                        + (fee.signum() > 0 ? "（扣除违约金 " + fee.toPlainString() + " 元）" : ""), orderId);
+        log.info("订单退款 orderNo={} 退款={} 违约金={}", order.getOrderNo(), amount, fee);
+        return toRefundVo(record);
+    }
+
+    // ==================== 定时任务支撑 ====================
+
+    /** 扫描超时未支付订单并关闭（由定时任务调用） */
+    @Transactional(rollbackFor = Exception.class)
+    public int expireTimeoutOrders() {
+        List<Order> orders = orderMapper.selectList(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getStatus, OrderStatus.PENDING_PAY)
+                .lt(Order::getExpireAt, LocalDateTime.now())
+                .last("limit 200"));
+        int count = 0;
+        for (Order order : orders) {
+            try {
+                cancelInternal(order, "支付超时自动关闭", OrderEvent.TIMEOUT);
+                count++;
+            } catch (Exception e) {
+                log.warn("关闭超时订单失败 orderNo={} err={}", order.getOrderNo(), e.getMessage());
+            }
+        }
+        if (count > 0) {
+            log.info("自动关闭超时订单 {} 笔", count);
+        }
+        return count;
+    }
+
+    /** 场次结束后把相关订单置为已完成 */
+    @Transactional(rollbackFor = Exception.class)
+    public int completeBySession(Long sessionId) {
+        List<Order> orders = orderMapper.selectList(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getSessionId, sessionId)
+                .eq(Order::getStatus, OrderStatus.PAID));
+        int count = 0;
+        for (Order order : orders) {
+            order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.FINISH));
+            order.setFinishedAt(LocalDateTime.now());
+            orderMapper.updateById(order);
+            count++;
+        }
+        return count;
+    }
+
+    // ==================== 内部方法 ====================
+
+    /** 支付成功后的统一收尾：状态流转 + 实付金额 */
+    private void settlePaidOrder(Order order, PayChannel channel) {
+        order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.PAY));
+        order.setPaidAmount(MoneyUtils.scale(order.getPayAmount()));
+        order.setPayType(channel);
+        order.setPayTime(LocalDateTime.now());
+        orderMapper.updateById(order);
+    }
+
+    private int calculateEarnedPoints(Order order) {
+        if (order.getMemberId() == null) {
+            return 0;
+        }
+        BigDecimal rate = configService.getDecimal("member.points.rate", BigDecimal.ONE);
+        Member member = memberService.requireMember(order.getMemberId());
+        MemberLevel level = memberLevelMapper.selectById(member.getLevelId());
+        BigDecimal levelRate = level == null || level.getPointsRate() == null ? BigDecimal.ONE : level.getPointsRate();
+        return MoneyUtils.scale(order.getPayAmount()).multiply(rate).multiply(levelRate)
+                .setScale(0, RoundingMode.DOWN).intValue();
+    }
+
+    private List<OrderVO> assembleList(List<Order> orders) {
+        if (orders.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Script> scripts = scriptMapper.selectBatchIds(orders.stream()
+                        .map(Order::getScriptId).filter(Objects::nonNull).distinct().toList()).stream()
+                .collect(Collectors.toMap(Script::getId, Function.identity(), (a, b) -> a));
+        List<Long> orderIds = orders.stream().map(Order::getId).toList();
+        Map<Long, Long> reviewed = reviewMapper.selectList(Wrappers.<Review>lambdaQuery()
+                        .in(Review::getOrderId, orderIds)).stream()
+                .collect(Collectors.groupingBy(Review::getOrderId, Collectors.counting()));
+        LocalDateTime now = LocalDateTime.now();
+        return orders.stream().map(order -> {
+            OrderVO vo = new OrderVO();
+            vo.setId(order.getId());
+            vo.setOrderNo(order.getOrderNo());
+            vo.setOrderType(order.getOrderType() == null ? null : order.getOrderType().getCode());
+            vo.setOrderTypeLabel(order.getOrderType() == null ? null : order.getOrderType().getLabel());
+            vo.setScriptId(order.getScriptId());
+            vo.setGroupId(order.getGroupId());
+            vo.setSessionId(order.getSessionId());
+            vo.setContactName(order.getContactName());
+            vo.setContactPhone(order.getContactPhone());
+            vo.setPlayerCount(order.getPlayerCount());
+            vo.setUnitPrice(order.getUnitPrice());
+            vo.setTotalAmount(order.getTotalAmount());
+            vo.setPromotionAmount(order.getPromotionAmount());
+            vo.setPayAmount(order.getPayAmount());
+            vo.setPaidAmount(order.getPaidAmount());
+            vo.setRefundAmount(order.getRefundAmount());
+            vo.setStatus(order.getStatus() == null ? null : order.getStatus().getCode());
+            vo.setStatusLabel(order.getStatus() == null ? null : order.getStatus().getLabel());
+            vo.setPayType(order.getPayType() == null ? null : order.getPayType().getCode());
+            vo.setPayTypeLabel(order.getPayType() == null ? null : order.getPayType().getLabel());
+            vo.setPayTime(order.getPayTime());
+            vo.setExpireAt(order.getExpireAt());
+            vo.setSessionStartTime(order.getSessionStartTime());
+            vo.setCreatedAt(order.getCreatedAt());
+            Script script = scripts.get(order.getScriptId());
+            if (script != null) {
+                vo.setScriptName(script.getName());
+                vo.setScriptCover(script.getCover());
+            }
+            if (order.getStatus() == OrderStatus.PENDING_PAY && order.getExpireAt() != null) {
+                vo.setRemainSeconds(Math.max(Duration.between(now, order.getExpireAt()).getSeconds(), 0));
+            }
+            vo.setCanPay(order.getStatus() == OrderStatus.PENDING_PAY);
+            vo.setCanCancel(order.getStatus() == OrderStatus.PENDING_PAY);
+            vo.setCanRefund(order.getStatus() == OrderStatus.PAID
+                    && MoneyUtils.isPositive(MoneyUtils.subtract(order.getPaidAmount(), order.getRefundAmount())));
+            vo.setCanReview(order.getStatus() == OrderStatus.COMPLETED
+                    && !reviewed.containsKey(order.getId()));
+            return vo;
+        }).toList();
+    }
+
+    public Order require(Long id) {
+        Order order = orderMapper.selectById(id);
+        if (order == null) {
+            throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        }
+        return order;
+    }
+
+    public Order findByIdOrNull(Long id) {
+        return id == null ? null : orderMapper.selectById(id);
+    }
+
+    private String resolveNickname(Long userId) {
+        var user = sysUserMapper.selectById(userId);
+        return user == null ? "玩家" : user.getNickname();
+    }
+
+    private void validatePlayerCount(Script script, Integer playerCount) {
+        if (playerCount == null || playerCount < 1) {
+            throw new BizException(ErrorCode.GROUP_PLAYER_COUNT_ILLEGAL);
+        }
+        if (script.getMinPlayers() != null && playerCount < script.getMinPlayers()
+                && script.getMinPlayers().intValue() != script.getMaxPlayers()) {
+            throw new BizException(ErrorCode.GROUP_PLAYER_COUNT_ILLEGAL,
+                    "《" + script.getName() + "》需要 " + script.getMinPlayers() + "-" + script.getMaxPlayers()
+                            + " 人，当前 " + playerCount + " 人");
+        }
+    }
+
+    private PayChannel parseChannel(String code) {
+        if (code == null || code.isBlank()) {
+            return PayChannel.MOCK;
+        }
+        try {
+            return PayChannel.valueOf(code.trim().toUpperCase());
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "不支持的支付方式: " + code);
+        }
+    }
+
+    private PaymentVO toPaymentVo(PaymentRecord entity) {
+        PaymentVO vo = new PaymentVO();
+        vo.setId(entity.getId());
+        vo.setPaymentNo(entity.getPaymentNo());
+        vo.setChannel(entity.getChannel() == null ? null : entity.getChannel().getCode());
+        vo.setChannelLabel(entity.getChannel() == null ? null : entity.getChannel().getLabel());
+        vo.setAmount(entity.getAmount());
+        vo.setStatus(entity.getStatus() == null ? null : entity.getStatus().getCode());
+        vo.setStatusLabel(entity.getStatus() == null ? null : entity.getStatus().getLabel());
+        vo.setThirdPartyNo(entity.getThirdPartyNo());
+        vo.setCallbackAt(entity.getCallbackAt());
+        vo.setCreatedAt(entity.getCreatedAt());
+        return vo;
+    }
+
+    private RefundVO toRefundVo(RefundRecord entity) {
+        RefundVO vo = new RefundVO();
+        vo.setId(entity.getId());
+        vo.setRefundNo(entity.getRefundNo());
+        vo.setAmount(entity.getAmount());
+        vo.setFee(entity.getFee());
+        vo.setReason(entity.getReason());
+        vo.setStatus(entity.getStatus() == null ? null : entity.getStatus().getCode());
+        vo.setChannel(entity.getChannel() == null ? null : entity.getChannel().getCode());
+        vo.setRefundedAt(entity.getRefundedAt());
+        return vo;
+    }
+}
