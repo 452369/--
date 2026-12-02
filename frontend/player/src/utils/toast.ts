@@ -51,18 +51,28 @@ export function confirm(options: string | ConfirmOptions): Promise<boolean> {
 }
 
 /**
- * 下单成功后的统一过渡：屏幕中心加载圈 1 秒，再进入收银台。
- * 直接硬跳会让「下单 → 支付」之间没有反馈，看起来像卡了一下。
+ * 统一的「加载圈过渡跳转」：屏幕中心转圈 delay 毫秒后 replace 到目标路由。
+ * 用于下单→收银台、支付成功→订单详情这类需要中间态的场景，避免硬跳像卡住。
  */
-export function payWithLoading(router: Router, orderId: number | string): void {
+export function redirectWithLoading(
+  router: Router,
+  to: { name: string; params?: Record<string, string>; query?: Record<string, string> },
+  message = '加载中…',
+  delay = 1000
+): void {
   showLoadingToast({
-    message: '下单中…',
+    message,
     forbidClick: true,
     duration: 0,
     loadingType: 'spinner',
   })
   window.setTimeout(() => {
     closeToast()
-    void router.replace({ name: 'order-pay', params: { id: String(orderId) } })
-  }, 1000)
+    void router.replace(to)
+  }, delay)
+}
+
+/** 下单成功后进入收银台 */
+export function payWithLoading(router: Router, orderId: number | string): void {
+  redirectWithLoading(router, { name: 'order-pay', params: { id: String(orderId) } }, '下单中…')
 }

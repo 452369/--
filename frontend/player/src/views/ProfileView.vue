@@ -22,7 +22,6 @@ const pendingCount = ref(0)
 
 /* ---------------- 头像与资料 ---------------- */
 const showAvatar = ref(false)
-const showActions = ref(false)
 const showEdit = ref(false)
 const savingProfile = ref(false)
 const editForm = ref({ nickname: '', gender: 0, signature: '', phone: '' })
@@ -225,8 +224,8 @@ onMounted(() => {
         </p>
       </div>
 
-      <button class="pf-setting" type="button" aria-label="设置" @click="showActions = true">
-        <van-icon name="setting-o" size="17" />
+      <button class="pf-setting" type="button" aria-label="编辑个人资料" @click="openEdit">
+        <van-icon name="edit" size="17" />
       </button>
     </header>
 
@@ -337,27 +336,32 @@ onMounted(() => {
         </div>
       </section>
 
-      <button class="pf-logout" type="button" @click="onLogout">退出登录</button>
+      <!-- 账号与服务 -->
+      <section class="card pf-service">
+        <p class="pf-service__title">账号与服务</p>
+        <button class="pf-service__row" type="button" @click="openEdit">
+          <span class="pf-service__left"><van-icon name="edit" size="17" />编辑个人资料</span>
+          <van-icon class="pf-service__arrow" name="arrow" size="13" />
+        </button>
+        <button class="pf-service__row" type="button" @click="showAvatar = true">
+          <span class="pf-service__left"><van-icon name="photo-o" size="17" />更换头像</span>
+          <van-icon class="pf-service__arrow" name="arrow" size="13" />
+        </button>
+        <button class="pf-service__row" type="button" @click="showPassword = true">
+          <span class="pf-service__left"><van-icon name="lock" size="17" />修改密码</span>
+          <van-icon class="pf-service__arrow" name="arrow" size="13" />
+        </button>
+      </section>
 
-      <footer class="pf-foot">
-        <button class="pf-foot__link" type="button" @click="router.push({ name: 'messages' })">联系客服</button>
-        <span class="pf-foot__dot">·</span>
-        <span class="num">v1.0.0</span>
-      </footer>
+      <button class="pf-logout" type="button" @click="onLogout">
+        <svg class="pf-logout__icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 3H3v10h3" />
+          <path d="M9 5.5 11.5 8 9 10.5" />
+          <path d="M11.5 8H6" />
+        </svg>
+        退出登录
+      </button>
     </div>
-
-    <!-- 更多操作 -->
-    <van-action-sheet
-      v-model:show="showActions"
-      :actions="[
-        { name: '编辑个人资料', callback: openEdit },
-        { name: '更换头像', callback: () => (showAvatar = true) },
-        { name: '我的评价', callback: goReviews },
-        { name: '修改密码', callback: () => (showPassword = true) }
-      ]"
-      cancel-text="取消"
-      close-on-click-action
-    />
 
     <!-- 头像选择器 -->
     <AvatarPicker
@@ -427,6 +431,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 个人中心一屏展示：取消 tabbar 的额外占位，禁止滚动 */
+.profile {
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
 /* ---------- 身份区 ---------- */
 .pf-head {
   position: relative;
@@ -695,41 +705,75 @@ onMounted(() => {
   color: var(--c-text-tertiary);
 }
 
-/* 底部收尾 */
-.pf-foot {
+/* 账号与服务 */
+.pf-service {
+  padding: 13px var(--sp-4) 5px;
+}
+
+.pf-service__title {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.pf-service__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 11px 0;
+  border: 0;
+  border-bottom: 1px solid var(--c-border);
+  background: none;
+  color: var(--c-text-primary);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+.pf-service__row:last-child {
+  border-bottom: 0;
+}
+
+.pf-service__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pf-service__left .van-icon {
+  color: var(--c-text-secondary);
+}
+
+.pf-service__arrow {
+  color: var(--c-text-tertiary);
+}
+
+/* 退出登录：整行描边按钮 */
+.pf-logout {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 2px 0 calc(var(--sp-4) + var(--safe-bottom));
-  font-size: 10px;
-  color: var(--c-text-tertiary);
-  opacity: 0.7;
-}
-
-.pf-foot__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
+  gap: 7px;
+  width: 100%;
+  margin: var(--sp-3) 0 calc(var(--sp-4) + var(--safe-bottom));
+  padding: 11px 0;
+  border: 1px solid var(--c-danger-a32);
+  border-radius: var(--r-lg);
+  background: var(--c-danger-a06);
+  color: var(--c-danger);
   font-family: inherit;
-  font-size: inherit;
+  font-size: var(--fs-sm);
 }
 
-.pf-foot__dot {
-  opacity: 0.5;
-}
-
-/* 退出：降级为文字按钮 */
-.pf-logout {
-  align-self: center;
-  margin: 4px 0 var(--sp-4);
-  padding: 6px 12px;
-  border: 0;
-  background: none;
-  color: var(--c-text-tertiary);
-  font-family: inherit;
-  font-size: var(--fs-xs);
+.pf-logout__icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------- 弹层 ---------- */

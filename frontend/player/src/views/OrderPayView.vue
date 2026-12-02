@@ -8,7 +8,7 @@ import { useMemberStore } from '@/stores/member'
 import { useOrderStore } from '@/stores/order'
 import { formatMoney, toNum } from '@/utils/format'
 import { asList } from '@/utils/normalize'
-import { hideToast, toast, toastError, toastLoading, toastSuccess } from '@/utils/toast'
+import { hideToast, redirectWithLoading, toast, toastError, toastLoading } from '@/utils/toast'
 
 const route = useRoute()
 const router = useRouter()
@@ -160,7 +160,7 @@ async function onSubmit(): Promise<void> {
     })) as unknown as PayResultVO
 
     if (result?.payStatus === 'SUCCESS') {
-      await finishPay()
+      finishPay()
       return
     }
 
@@ -168,7 +168,7 @@ async function onSubmit(): Promise<void> {
     if (payChannel.value === 'MOCK' && result?.paymentNo) {
       await post<void>('/orders/pay/mock-confirm', undefined, { params: { paymentNo: result.paymentNo } })
       await orderStore.fetchDetail(orderId.value).catch(() => undefined)
-      await finishPay()
+      finishPay()
       return
     }
 
@@ -183,10 +183,14 @@ async function onSubmit(): Promise<void> {
   }
 }
 
-async function finishPay(): Promise<void> {
+function finishPay(): void {
   hideToast()
-  toastSuccess('支付成功，祝开局愉快')
-  await router.replace({ name: 'order-detail', params: { id: orderId.value } })
+  // 支付成功后停留 1 秒展示加载圈，再进订单详情
+  redirectWithLoading(
+    router,
+    { name: 'order-detail', params: { id: orderId.value } },
+    '支付成功'
+  )
 }
 
 onMounted(() => {

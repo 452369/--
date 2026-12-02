@@ -2,7 +2,7 @@
   首页
   ------------------------------------------------------------------
   剧场品牌头（标志 + 店名 + 副标题 + 消息）→ 搜索（热门本名轮播）
-  → 六宫格快捷入口 → 活动条 → 本周精选（3:4 海报横滑）
+  → 快捷入口 → 活动条 → 本周精选（3:4 海报横滑）
   → 正在拼局 → 人气榜
 -->
 <script setup lang="ts">
@@ -170,14 +170,13 @@ async function onJoin(group: GroupVO): Promise<void> {
   }
 }
 
-/** 快捷入口：统一线性图标，仅消息入口带未读点 */
+/** 快捷入口：统一线性图标 */
 const quickLinks = [
   { name: 'scripts', label: '剧本库', icon: 'bookmark-o', to: { name: 'scripts' } },
   { name: 'member', label: '会员中心', icon: 'diamond-o', to: { name: 'member' } },
   { name: 'coupons', label: '我的券包', icon: 'coupon-o', to: { name: 'member-coupons' } },
   { name: 'orders', label: '我的订单', icon: 'bill-o', to: { name: 'orders' } },
-  { name: 'rankings', label: '人气榜单', icon: 'fire-o', to: { name: 'rankings' } },
-  { name: 'messages', label: '消息', icon: 'bell', to: { name: 'messages' }, badge: true }
+  { name: 'rankings', label: '人气榜单', icon: 'fire-o', to: { name: 'rankings' } }
 ]
 
 onMounted(() => {
@@ -240,7 +239,7 @@ onBeforeUnmount(() => {
       <button class="search__go" type="submit">搜索</button>
     </form>
 
-    <!-- ============ 六宫格 ============ -->
+    <!-- ============ 快捷入口 ============ -->
     <nav class="quick" aria-label="快捷入口">
       <button
         v-for="item in quickLinks"
@@ -251,7 +250,6 @@ onBeforeUnmount(() => {
       >
         <span class="quick__icon">
           <van-icon :name="item.icon" size="21" />
-          <i v-if="item.badge && unread > 0" class="quick__dot" />
         </span>
         <span class="quick__label">{{ item.label }}</span>
       </button>
@@ -614,17 +612,6 @@ onBeforeUnmount(() => {
   background: var(--c-brand-soft);
 }
 
-.quick__dot {
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--c-accent);
-  box-shadow: 0 0 0 2px var(--c-bg-elevated);
-}
-
 .quick__label {
   font-size: 12px;
   color: var(--c-text-primary);
@@ -901,6 +888,10 @@ onBeforeUnmount(() => {
   font-size: var(--fs-sm);
 }
 
+.search__input:focus-visible {
+  box-shadow: none;
+}
+
 .search__input::placeholder {
   color: var(--c-text-tertiary);
   opacity: 1;
@@ -924,7 +915,7 @@ onBeforeUnmount(() => {
 }
 
 .quick {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding-top: 22px;
 }
@@ -968,13 +959,6 @@ onBeforeUnmount(() => {
 .quick__label {
   color: var(--c-text-secondary);
   font-size: 11px;
-}
-
-.quick__dot {
-  top: -2px;
-  right: -2px;
-  border: 2px solid var(--c-bg-base);
-  box-shadow: none;
 }
 
 .notice {
