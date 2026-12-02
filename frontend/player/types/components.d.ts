@@ -28,7 +28,6 @@ declare module 'vue' {
     SpoilerBlock: typeof import('./../src/components/SpoilerBlock.vue')['default']
     StatusTag: typeof import('./../src/components/StatusTag.vue')['default']
     UserAvatar: typeof import('./../src/components/UserAvatar.vue')['default']
-    VanActionSheet: typeof import('vant/es')['ActionSheet']
     VanButton: typeof import('vant/es')['Button']
     VanCellGroup: typeof import('vant/es')['CellGroup']
     VanField: typeof import('vant/es')['Field']

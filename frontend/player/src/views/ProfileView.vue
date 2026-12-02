@@ -224,9 +224,6 @@ onMounted(() => {
         </p>
       </div>
 
-      <button class="pf-setting" type="button" aria-label="编辑个人资料" @click="openEdit">
-        <van-icon name="edit" size="17" />
-      </button>
     </header>
 
     <div class="pf-body">
@@ -491,20 +488,6 @@ onMounted(() => {
 
 .pf-id__dot {
   opacity: 0.6;
-}
-
-.pf-setting {
-  flex: none;
-  align-self: flex-start;
-  width: 30px;
-  height: 30px;
-  margin-top: 2px;
-  border-radius: 50%;
-  border: 1px solid var(--c-border);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--c-text-tertiary);
-  display: grid;
-  place-items: center;
 }
 
 /* ---------- 主体 ---------- */
