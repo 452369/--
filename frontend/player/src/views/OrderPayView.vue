@@ -189,7 +189,7 @@ function finishPay(): void {
   redirectWithLoading(
     router,
     { name: 'order-detail', params: { id: orderId.value } },
-    '支付成功'
+    '跳转中…'
   )
 }
 
