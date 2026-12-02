@@ -1,6 +1,6 @@
 # =============================================================================
 # 剧本杀门店预约管理系统 - 一键启动编排
-#   使用：cp .env.example .env && docker compose up -d
+#   使用：cd deploy && cp .env.example .env && docker compose up -d
 #   服务：mysql(8.0) / redis(7) / backend(Spring Boot)
 # =============================================================================
 name: jubensha-store
@@ -52,7 +52,7 @@ services:
 
   backend:
     build:
-      context: ./backend
+      context: ../backend
       dockerfile: Dockerfile
     image: jubensha-store/backend:1.0.0
     container_name: jbs-backend
@@ -76,9 +76,14 @@ services:
       PAY_CHANNEL: ${PAY_CHANNEL:?PAY_CHANNEL must be set}
       PAY_CALLBACK_SECRET: ${PAY_CALLBACK_SECRET:?PAY_CALLBACK_SECRET must be set}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set}
+      APP_UPLOAD_DIR: /app/data/uploads
+      LOG_DIR: /app/data/logs
       TZ: Asia/Shanghai
     ports:
       - "${SERVER_PORT:-8080}:8080"
+    volumes:
+      - ../data/uploads:/app/data/uploads
+      - ../data/logs:/app/data/logs
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health"]
       interval: 15s

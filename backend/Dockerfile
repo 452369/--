@@ -14,13 +14,16 @@ FROM eclipse-temurin:17-jre-jammy
 LABEL maintainer="jubensha-team"
 
 ENV TZ=Asia/Shanghai \
-    JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC -Dfile.encoding=UTF-8"
+    JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC -Dfile.encoding=UTF-8" \
+    APP_UPLOAD_DIR=/app/data/uploads \
+    LOG_DIR=/app/data/logs
 
 WORKDIR /app
 COPY --from=builder /build/target/jubensha-store.jar app.jar
 
 RUN apt-get update && apt-get install -y --no-install-recommends curl wget \
     && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/data/uploads /app/data/logs \
     && useradd -r -u 1001 -g root appuser && chown -R appuser:root /app
 USER appuser
 

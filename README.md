@@ -32,7 +32,7 @@
 
 ```
 .
-├── backend/                          # Spring Boot 后端
+├── backend/                          # Spring Boot 后端（纯源码，无运行期产物）
 │   ├── src/main/java/com/jubensha/store/
 │   │   ├── common/                   # 基础设施：Result/ErrorCode/异常/安全/状态机/锁/切面
 │   │   ├── auth/    user/            # 认证、RBAC
@@ -45,19 +45,33 @@
 │   ├── src/main/resources/
 │   │   ├── application.yml           # 主配置（全部支持环境变量覆盖）
 │   │   └── db/migration/             # Flyway：V1 建表、V2 种子数据
-│   └── src/test/java/                # 核心业务单测
+│   ├── src/test/java/                # 核心业务单测
+│   ├── Dockerfile
+│   └── pom.xml
 ├── frontend/
 │   ├── player/                       # 玩家端 H5（Vant）
 │   └── admin/                        # 管理端 PC（Ant Design Vue + ECharts）
-├── docs/                             # 设计文档
-│   ├── 01-需求澄清与架构.md
-│   ├── 02-数据库设计.md
-│   ├── 03-接口清单.md
-│   ├── 04-前端设计令牌与页面清单.md
-│   ├── 05-核心业务流程.md
-│   └── 06-测试用例与验收清单.md
-├── docker-compose.yml
-├── .env.example
+├── deploy/                           # 部署编排：只放"跑起来"需要的东西
+│   ├── docker-compose.yml            # mysql + redis + backend
+│   ├── .env.example · .env.prod.example
+│   ├── nginx/nginx.conf.example
+│   ├── sql/                          # 建库脚本、演示数据重置
+│   └── ops/backup-db.sh
+├── docs/                             # 交付文档 01~08
+│   ├── assets/                       # 文档配图
+│   └── archive/                      # 需求评审期资料
+├── tools/                            # 开发期工具，不进任何交付包
+│   ├── crawl/  loadtest/  screenshots/  db/  db-dumps/  verify/
+├── data/                             # 运行期数据（git 忽略）
+│   ├── uploads/                      # 头像 / 剧本封面
+│   └── logs/
+├── scripts/                          # 只保留可执行入口
+│   ├── start-local.ps1               # 后端（无 Redis 模式）
+│   ├── start-frontends.ps1           # 两个前端 dev server
+│   ├── build.ps1                     # 全量构建
+│   ├── package-release.ps1           # 产出可运行发布包
+│   └── package-delivery.ps1          # 产出毕设交付包
+├── dist/                             # 打包产物（git 忽略）
 └── README.md
 ```
 
@@ -68,9 +82,9 @@
 ### 4.1 一键启动（推荐）
 
 ```bash
-cp .env.example .env          # Windows: copy .env.example .env
-docker compose up -d          # 启动 mysql + redis + backend
-docker compose logs -f backend
+cp deploy/.env.example deploy/.env            # Windows: copy deploy\.env.example deploy\.env
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml logs -f backend
 ```
 
 启动完成后：
@@ -91,7 +105,7 @@ Flyway 会自动执行 `V1__init_schema.sql`（33 张表）与 `V2__seed_data.sq
 
 ```powershell
 cd "D:\User\Files\WorkeSpace\DSHarness\毕设"
-Get-Content .\scripts\init-local-db.sql -Raw | mysql -uroot -p
+Get-Content .\deploy\sql\init-local-db.sql -Raw | mysql -uroot -p
 ```
 
 > PowerShell 不支持 `<` 输入重定向，所以必须用管道写法。
@@ -100,7 +114,7 @@ Get-Content .\scripts\init-local-db.sql -Raw | mysql -uroot -p
 **第 2 步 · 启动后端**（Flyway 自动建表 + 导数据，日志出现 `Successfully applied 2 migrations` 即成功）
 
 ```powershell
-.\start-local.ps1
+.\scripts\start-local.ps1
 ```
 
 > **⚠️ MySQL 5.7 用户必读**：Flyway 社区版 9.x 起**已不再支持 MySQL 5.7**
@@ -108,16 +122,16 @@ Get-Content .\scripts\init-local-db.sql -Raw | mysql -uroot -p
 > 若你本机只有 5.7，改用「手工导入一次 + 关闭 Flyway」：
 >
 > ```powershell
-> .\scripts\import-local-schema.ps1     # 导入 33 张表 + 种子数据（会重置该库）
-> .\start-local.ps1 -SkipFlyway        # 关闭 Flyway 启动
+> .\tools\db\import-local-schema.ps1    # 导入 33 张表 + 种子数据（会重置该库）
+> .\scripts\start-local.ps1 -SkipFlyway # 关闭 Flyway 启动
 > ```
 >
-> 使用 MySQL 8.0 时**无需**以上步骤，` .\start-local.ps1 ` 会由 Flyway 自动迁移。
+> 使用 MySQL 8.0 时**无需**以上步骤，` .\scripts\start-local.ps1 ` 会由 Flyway 自动迁移。
 
 **第 3 步 · 启动前端**（两个独立窗口）
 
 ```powershell
-.\start-frontends.ps1
+.\scripts\start-frontends.ps1
 ```
 
 | 地址 | 说明 |
@@ -126,7 +140,7 @@ Get-Content .\scripts\init-local-db.sql -Raw | mysql -uroot -p
 | http://localhost:5173 | 玩家端 H5 |
 | http://localhost:5174 | 管理端 PC |
 
-MySQL 账号/端口不同时：` .\start-local.ps1 -DbUser root -DbPassword "你的密码" -DbPort 3307 `。
+MySQL 账号/端口不同时：` .\scripts\start-local.ps1 -DbUser root -DbPassword "你的密码" -DbPort 3307 `。
 
 | 模式 | 键值存储实现 | 适用场景 |
 |------|--------------|----------|
@@ -137,7 +151,7 @@ MySQL 账号/端口不同时：` .\start-local.ps1 -DbUser root -DbPassword "你
 
 ```bash
 # 1) 只启动中间件
-docker compose up -d mysql redis
+docker compose -f deploy/docker-compose.yml up -d mysql redis
 
 # 2) 启动后端（需 JDK 17）
 cd backend
@@ -329,5 +343,20 @@ A：已执行过的迁移脚本不可修改。请新增 `V3__xxx.sql` 进行增�
 | 前端玩家端 / 管理端 | [frontend/player/](frontend/player/) · [frontend/admin/](frontend/admin/) |
 | 核心业务流程说明 | [docs/05-核心业务流程.md](docs/05-核心业务流程.md) |
 | 前端设计令牌与页面清单 | [docs/04-前端设计令牌与页面清单.md](docs/04-前端设计令牌与页面清单.md) |
-| Docker Compose 与 README | [docker-compose.yml](docker-compose.yml) · 本文件 |
+| Docker Compose 与 README | [deploy/docker-compose.yml](deploy/docker-compose.yml) · 本文件 |
 | 验收清单与测试用例 | [docs/06-测试用例与验收清单.md](docs/06-测试用例与验收清单.md) |
+| 部署上线清单 | [docs/08-部署上线清单.md](docs/08-部署上线清单.md) |
+
+---
+
+## 13. 打包
+
+仓库根即工作区根，所有产物统一落在 `dist/`（git 忽略）。
+
+| 目标 | 命令 | 产出 |
+|------|------|------|
+| 全量构建 | `.\scripts\build.ps1` | `backend/target/jubensha-store.jar` + 两个前端 `dist/` |
+| 毕设交付包 | `.\scripts\package-delivery.ps1` | `dist/delivery/…zip`：源码 + 数据库 + 文档 + 可运行演示 |
+| 发布包（能跑） | `.\scripts\package-release.ps1` | `dist/release/…zip`：jar + 两个前端 dist + SQL + 启动脚本 |
+
+打包边界（脚本已内置排除）：`backend/target`、`node_modules`、`frontend/*/dist`、`data/logs`、`*.log`、`tools/screenshots/out*`。运行期数据只从 `data/uploads` 单向拷入产物，不会反向污染源码树。

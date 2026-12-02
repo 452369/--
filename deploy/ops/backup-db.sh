@@ -3,7 +3,7 @@
 # 数据库每日备份（部署在服务器上，cron 每天凌晨 3 点执行）
 #
 #   crontab -e 添加：
-#   0 3 * * * /opt/jubensha/scripts/backup-db.sh >> /opt/jubensha/logs/backup.log 2>&1
+#   0 3 * * * /opt/jubensha/deploy/ops/backup-db.sh >> /opt/jubensha/data/logs/backup.log 2>&1
 #
 # 保留最近 7 天，超期自动删除。
 # =============================================================================

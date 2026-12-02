@@ -7,7 +7,7 @@
     <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="jubensha-store"/>
     <property name="PATTERN"
               value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] %logger{36} - %msg%n"/>
-    <property name="LOG_DIR" value="logs"/>
+    <springProperty scope="context" name="LOG_DIR" source="logging.file.path" defaultValue="../data/logs"/>
 
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>

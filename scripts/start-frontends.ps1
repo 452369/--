@@ -1,11 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
     同时启动玩家端 H5 与门店管理端 PC（两个独立进程窗口）。
 .EXAMPLE
     .\start-frontends.ps1
 #>
 $ErrorActionPreference = "Stop"
-$root = $PSScriptRoot
+$root = Split-Path -Parent $PSScriptRoot
 
 $player = Join-Path $root "frontend\player"
 $admin  = Join-Path $root "frontend\admin"

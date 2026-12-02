@@ -1,11 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
     手工导入建表脚本与种子数据（用于 Flyway 社区版不支持的 MySQL 5.7）。
 
 .DESCRIPTION
     Flyway Community Edition 9.x 起不再支持 MySQL 5.7（报 "Flyway Teams Edition or MySQL upgrade required"），
     而 Spring Boot 3.2 又要求 Flyway 9.x。因此在 MySQL 5.7 环境下改为手工导入一次，
-    之后用 `start-local.ps1 -SkipFlyway` 启动。
+    之后用 `scripts\start-local.ps1 -SkipFlyway` 启动。
 
     导入内容：
       V1__init_schema.sql  -> 33 张表
@@ -55,7 +55,7 @@ try {
 select concat('表数量=', count(*)) from information_schema.tables where table_schema='$DbName';
 select concat('剧本=', (select count(*) from $DbName.sc_script), ' 用户=', (select count(*) from $DbName.sys_user), ' DM=', (select count(*) from $DbName.dm_profile));
 "@
-    Write-Host "导入完成。接下来执行：  .\start-local.ps1 -SkipFlyway" -ForegroundColor Green
+    Write-Host "导入完成。接下来执行：  .\scripts\start-local.ps1 -SkipFlyway" -ForegroundColor Green
 }
 finally {
     Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue

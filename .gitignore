@@ -5,10 +5,17 @@ frontend/admin/dist/
 node_modules/
 dist/
 
-# ===== 日志 =====
+# ===== 运行期数据（日志 / 上传 / 备份）=====
+data/logs/*
+!data/logs/.gitkeep
+data/uploads/
 *.log
 *.log.gz
-backend/logs/
+
+# ===== 本地环境（保留 .env.example 作为模板）=====
+.env
+.env.local
+deploy/.env
 
 # ===== IDE =====
 .idea/
@@ -24,13 +31,12 @@ backend/logs/
 Thumbs.db
 desktop.ini
 
-# ===== 本地环境（保留 .env.example 作为模板）=====
-.env
-.env.local
-
-# ===== 压测产物与数据备份（可重新生成）=====
-scripts/load/results/
-scripts/load/*.bak
-scripts/backup/loadtest-*.sql
-scripts/backup/loadtest-*.sql.gz
-scripts/backup/order-baseline-*.sql
+# ===== 工具产物（可重新生成）=====
+tools/loadtest/results/
+tools/loadtest/*.bak
+tools/screenshots/out*/
+tools/crawl/out/
+tools/crawl/__pycache__/
+tools/db-dumps/loadtest-*.sql
+tools/db-dumps/loadtest-*.sql.gz
+tools/db-dumps/order-baseline-*.sql

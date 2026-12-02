@@ -56,7 +56,7 @@ spring:
           max-idle: 8
           min-idle: 2
   flyway:
-    # MySQL 8.0 保持 true 由 Flyway 自动迁移；MySQL 5.7 请设为 false 并用 scripts/import-local-schema.ps1 手工导入
+    # MySQL 8.0 保持 true 由 Flyway 自动迁移；MySQL 5.7 请设为 false 并用 tools/db/import-local-schema.ps1 手工导入
     enabled: ${FLYWAY_ENABLED:true}
     locations: classpath:db/migration
     baseline-on-migrate: true
@@ -125,8 +125,12 @@ app:
     header: X-Trace-Id
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174}
+  upload:
+    dir: ${APP_UPLOAD_DIR:../data/uploads}
 
 logging:
+  file:
+    path: ${LOG_DIR:../data/logs}
   level:
     root: info
     com.jubensha.store: debug
