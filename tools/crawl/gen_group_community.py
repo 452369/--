@@ -153,7 +153,8 @@ def build():
     L.append('SET NAMES utf8mb4;')
     L.append('START TRANSACTION;')
     L.append('')
-    L.append('-- 1) 旧拼局与订单解绑，避免删除后 group_id 悬空')
+    L.append('-- 1) 清理上一轮演示数据（只删本脚本生成的订单，真实订单仅解绑）')
+    L.append("DELETE FROM od_order WHERE remark LIKE '演示数据：拼局订单%';")
     L.append('UPDATE od_order SET group_id = NULL WHERE group_id IS NOT NULL;')
     L.append('DELETE FROM gp_group_member;')
     L.append('DELETE FROM gp_group;')
@@ -166,6 +167,7 @@ def build():
     # ---------------- 拼局 ----------------
     group_rows = []
     member_rows = []
+    locked_specs = []
     idx = 0
     used = set()
     # 状态配比固定：招募中 20 / 已成团 7 / 已锁定 5，保证每个筛选 Tab 都有内容
@@ -211,14 +213,24 @@ def build():
         locked_at = formed_at + timedelta(minutes=rng.randint(5, 120)) if status == 'LOCKED' else None
 
         gno = f'PG{today.strftime("%Y%m%d")}{idx:03d}'
+        if status == 'LOCKED':
+            locked_specs.append({
+                'gno': gno, 'sid': script['id'], 'room': room_id, 'slot': slot_id,
+                'gdate': gdate.isoformat(), 'st': start_dt.strftime('%Y-%m-%d %H:%M:%S'),
+                'et': end_dt.strftime('%Y-%m-%d %H:%M:%S'), 'need': need,
+                'price': script['price'], 'dm': rng.choice([1, 2, 3, 4]),
+                'locked': locked_at.strftime('%Y-%m-%d %H:%M:%S') if locked_at else None,
+            })
+        # 演示口径：报名即付。招募中/锁定局成员全部已付；满员待支付局留 1 个未付
+        paid = current if status != 'FORMED' else max(current - 1, 0)
         group_rows.append(
-            '({no},{sid},{init},{gdate},{slot},{st},{et},{room},{need},{minp},{cur},{price},'
+            '({no},{sid},{init},{gdate},{slot},{st},{et},{room},{need},{minp},{cur},{paid},{price},'
             '{status},{auto},{dl},{formed},{locked},{created})'.format(
                 no=esc(gno), sid=script['id'], init=rng.choice(users)['id'],
                 gdate=esc(gdate.isoformat()), slot=slot_id,
                 st=esc(start_dt.strftime('%Y-%m-%d %H:%M:%S')),
                 et=esc(end_dt.strftime('%Y-%m-%d %H:%M:%S')),
-                room=room_id, need=need, minp=low, cur=current,
+                room=room_id, need=need, minp=low, cur=current, paid=paid,
                 price=f"{script['price']:.2f}", status=esc(status),
                 auto=rng.choice([1, 1, 0]),
                 dl=esc(deadline.strftime('%Y-%m-%d %H:%M:%S')),
@@ -242,12 +254,15 @@ def build():
         chosen = [leader] + others[:max(0, current - 1)]
         for i, uid in enumerate(chosen):
             role = 'LEADER' if i == 0 else 'MEMBER'
-            mstatus = 'PAID' if status in ('FORMED', 'LOCKED') else 'JOINED'
+            if status == 'FORMED' and i == len(chosen) - 1:
+                mstatus = 'RESERVED'   # 满员但最后一位还没付款
+            else:
+                mstatus = 'PAID'       # 报名即付：其余成员都已支付
             joined = created + timedelta(minutes=rng.randint(5, 600))
             member_rows.append((gno, uid, role, mstatus, joined))
 
     L.append('INSERT INTO gp_group (group_no, script_id, initiator_id, group_date, time_slot_id,'
-             ' start_time, end_time, room_id, need_players, min_players, current_players,'
+             ' start_time, end_time, room_id, need_players, min_players, current_players, paid_players,'
              ' price_per_person, status, auto_full_car, deadline_at, formed_at, locked_at,'
              ' created_at) VALUES')
     L.append(',\n'.join(group_rows) + ';')
@@ -264,6 +279,48 @@ def build():
     L.append(union)
     L.append(') m JOIN gp_group g ON g.group_no = m.gno;')
     L.append('')
+
+    # ---------------- 场次与订单（仅已锁定局，管理端场次/订单页才有内容） ----------------
+    if locked_specs:
+        L.append('-- 3) 已锁定局生成场次（含 DM）')
+        L.append('INSERT INTO op_session (session_no, script_id, group_id, room_id, dm_id, session_date,'
+                 ' time_slot_id, start_time, end_time, seat_total, seat_sold, status, revenue_amount)')
+        L.append("SELECT s.sno, s.sid, g.id, s.room, s.dm, s.gdate, s.slot, s.st, s.et,"
+                 " s.need, s.need, 'SCHEDULED', s.rev FROM (")
+        rows = []
+        for i, spec in enumerate(locked_specs, start=1):
+            rows.append(
+                "SELECT {sno} AS sno, {sid} AS sid, {gno} AS gno, {room} AS room, {dm} AS dm,"
+                " {gdate} AS gdate, {slot} AS slot, {st} AS st, {et} AS et, {need} AS need,"
+                " {rev} AS rev".format(
+                    sno=esc(f'SN{today.strftime("%Y%m%d")}{i:03d}'), sid=spec['sid'],
+                    gno=esc(spec['gno']), room=spec['room'], dm=spec['dm'],
+                    gdate=esc(spec['gdate']), slot=spec['slot'],
+                    st=esc(spec['st']), et=esc(spec['et']), need=spec['need'],
+                    rev=f"{spec['price'] * spec['need']:.2f}"))
+        L.append(' UNION ALL '.join(rows))
+        L.append(') s JOIN gp_group g ON g.group_no = s.gno;')
+        L.append('')
+        L.append('UPDATE gp_group g JOIN op_session s ON s.group_id = g.id'
+                 ' SET g.session_id = s.id WHERE g.session_id IS NULL;')
+        L.append('')
+
+        L.append('-- 4) 已锁定局生成已支付订单（每人一单，含核销码）')
+        L.append('INSERT INTO od_order (order_no, user_id, order_type, group_id, script_id, session_id,'
+                 ' contact_name, contact_phone, player_count, unit_price, total_amount, pay_amount,'
+                 ' paid_amount, status, pay_type, pay_time, expire_at, session_start_time, checkin_code,'
+                 ' remark, created_at)')
+        L.append("SELECT CONCAT('OD', DATE_FORMAT(NOW(), '%Y%m'), LPAD(m.id, 8, '0')),"
+                 " m.user_id, 'GROUP', g.id, g.script_id, g.session_id,"
+                 " COALESCE(u.nickname, '玩家'), '', 1, g.price_per_person, g.price_per_person,"
+                 " g.price_per_person, g.price_per_person, 'PAID', 'BALANCE', g.locked_at, g.start_time,"
+                 " g.start_time, UPPER(SUBSTRING(MD5(CONCAT(g.group_no, m.user_id)), 1, 8)),"
+                 " '演示数据：拼局订单', g.created_at")
+        L.append('FROM gp_group g')
+        L.append("JOIN gp_group_member m ON m.group_id = g.id AND m.status = 'PAID'")
+        L.append('JOIN sys_user u ON u.id = m.user_id')
+        L.append("WHERE g.status = 'LOCKED';")
+        L.append('')
 
     # ---------------- 社区 ----------------
     post_rows = []

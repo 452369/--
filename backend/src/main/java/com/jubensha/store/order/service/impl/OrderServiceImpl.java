@@ -290,7 +290,8 @@ public class OrderServiceImpl implements OrderService {
         groupMemberMapper.updateById(member);
         messageService.send(member.getUserId(), MessageType.GROUP_FORMED, "请完成支付以锁定名额",
                 "《" + script.getName() + "》" + group.getGroupNo() + " 已为你生成订单，请在 "
-                        + order.getExpireAt() + " 前完成支付，超时名额将自动释放。", group.getId());
+                        + order.getExpireAt().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                        + " 前完成支付，超时名额将自动释放。", group.getId());
         return order;
     }
 

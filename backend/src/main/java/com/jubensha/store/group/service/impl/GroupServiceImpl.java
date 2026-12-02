@@ -312,9 +312,13 @@ public class GroupServiceImpl implements GroupService {
         // 报名即下单：支付成功后才真正锁定名额
         orderService.createOrderForMember(group, scriptService.require(group.getScriptId()), member);
 
-        messageService.send(group.getInitiatorId(), MessageType.GROUP_FORMED, "有玩家加入了你的拼局",
+        SysUser joiner = sysUserMapper.selectById(userId);
+        String joinerName = joiner == null || joiner.getNickname() == null ? "新玩家" : joiner.getNickname();
+        messageService.send(group.getInitiatorId(), MessageType.GROUP_JOIN,
+                joinerName + " 报名了你的拼局",
                 "拼局 " + group.getGroupNo() + " 当前 " + group.getCurrentPlayers() + "/"
-                        + group.getNeedPlayers() + " 人。", groupId);
+                        + group.getNeedPlayers() + " 人（已付 " + nz(group.getPaidPlayers()) + " 人）。"
+                        + "待对方完成支付后名额才最终锁定。", groupId);
 
         if (group.getCurrentPlayers() >= group.getNeedPlayers()) {
             markFormed(group);
@@ -330,9 +334,10 @@ public class GroupServiceImpl implements GroupService {
         group.setStatus(groupStateMachine.fire(group.getStatus(), GroupEvent.FORM_FULL));
         group.setFormedAt(LocalDateTime.now());
         scriptGroupMapper.updateById(group);
-        notifyMembers(group.getId(), MessageType.GROUP_FORMED, "拼局已满员，等待全员支付",
-                "拼局 " + group.getGroupNo() + " 已满员（" + group.getPaidPlayers() + "/"
-                        + group.getNeedPlayers() + " 已支付），请未支付的玩家尽快完成支付，超时将释放名额。");
+        notifyMembers(group.getId(), MessageType.GROUP_FORMED, "拼局已满员",
+                "拼局 " + group.getGroupNo() + " 已满员（" + nz(group.getPaidPlayers()) + "/"
+                        + group.getNeedPlayers() + " 已支付）· " + sceneText(group)
+                        + "。未支付的玩家请在 15 分钟内完成支付，超时名额将释放给其他人。");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -698,8 +703,9 @@ public class GroupServiceImpl implements GroupService {
         group.setStatus(groupStateMachine.fire(group.getStatus(), GroupEvent.PAY_SUCCESS));
         group.setLockedAt(LocalDateTime.now());
         scriptGroupMapper.updateById(group);
-        notifyMembers(group.getId(), MessageType.GROUP_FORMED, "拼局已成团",
-                "拼局 " + group.getGroupNo() + " 全员支付完成，场次已锁定，请准时到场！");
+        notifyMembers(group.getId(), MessageType.GROUP_FORMED, "拼局已成团，场次已锁定",
+                "拼局 " + group.getGroupNo() + " 全员支付完成 · " + sceneText(group)
+                        + "。入场码已在「我的订单」生成，到店出示即可。");
         log.info("拼局锁定 groupNo={} 已付 {}/{}", group.getGroupNo(), group.getPaidPlayers(), group.getNeedPlayers());
     }
 
@@ -878,6 +884,19 @@ public class GroupServiceImpl implements GroupService {
                         .eq(GroupMember::getGroupId, groupId)
                         .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID))
                 .forEach(member -> messageService.send(member.getUserId(), type, title, content, groupId));
+    }
+
+    /** 「12-03 14:00 · 迷雾剧场 3 号房」 */
+    private String sceneText(ScriptGroup group) {
+        String time = group.getStartTime() == null ? ""
+                : group.getStartTime().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"));
+        String room = "";
+        if (group.getRoomId() != null) {
+            room = sessionService.enabledRooms().stream()
+                    .filter(r -> r.getId().equals(group.getRoomId()))
+                    .map(Room::getName).findFirst().orElse("");
+        }
+        return room.isEmpty() ? time + " · 房间待门店安排" : time + " · " + room;
     }
 
     /** null 安全的整数取值 */

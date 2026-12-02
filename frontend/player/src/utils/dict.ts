@@ -149,6 +149,9 @@ export const POINTS_FLOW_TYPE: Dict = {
 /** 站内消息类型 */
 export const MSG_TYPE: Dict = {
   GROUP_FORMED: { label: '拼局成团', tone: 'success' },
+  GROUP_JOIN: { label: '有人报名', tone: 'brand' },
+  GROUP_MEMBER_DROP: { label: '成员掉队', tone: 'warning' },
+  GROUP_PAY_REMIND: { label: '待支付提醒', tone: 'gold' },
   GROUP_DISSOLVED: { label: '拼局解散', tone: 'danger' },
   ORDER_PAID: { label: '订单支付', tone: 'brand' },
   SESSION_REMIND: { label: '开场提醒', tone: 'warning' },
