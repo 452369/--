@@ -28,4 +28,6 @@ export const orderApi = {
   refund: (id: number | string, reason?: string) => post<void>(`/orders/${id}/refund`, { reason }),
   /** 支付流水 */
   payments: (id: number | string) => get<PaymentRecordVO[]>(`/orders/${id}/payments`),
+  /** 入场二维码（SVG 字符串，内容 JBS:{核销码}） */
+  qrcode: (id: number | string) => get<string>(`/orders/${id}/qrcode`),
 }

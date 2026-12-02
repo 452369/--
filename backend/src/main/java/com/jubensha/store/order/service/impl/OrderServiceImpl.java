@@ -56,6 +56,11 @@ import com.jubensha.store.order.service.settlement.SettlementContext;
 import com.jubensha.store.order.service.settlement.SettlementContextBuilder;
 import com.jubensha.store.order.service.settlement.SettlementEngine;
 import com.jubensha.store.order.statemachine.OrderStateMachine;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.jubensha.store.order.vo.CheckinResultVO;
 import com.jubensha.store.order.vo.OrderDetailVO;
 import com.jubensha.store.order.vo.OrderPlayerVO;
 import com.jubensha.store.order.vo.OrderVO;
@@ -812,6 +817,122 @@ public class OrderServiceImpl implements OrderService {
         return count;
     }
 
+    /**
+     * 核销入场：门店扫玩家二维码或输入 8 位码。
+     *
+     * <p>校验链：码存在 → 归属场次（可选）→ 已支付 → 未核销，任一步失败直接拒绝且不改数据。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public CheckinResultVO checkin(String code, Long sessionId, Long operatorId) {
+        String normalized = code == null ? "" : code.trim().toUpperCase();
+        if (normalized.startsWith("JBS:")) {
+            normalized = normalized.substring(4).trim();
+        }
+        if (normalized.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "请填写核销码");
+        }
+        Order order = orderMapper.selectOne(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getCheckinCode, normalized)
+                .last("limit 1"));
+        if (order == null) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "核销码不存在，请核对后重试");
+        }
+        if (sessionId != null && !sessionId.equals(order.getSessionId())) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "该订单不属于当前场次");
+        }
+        if (!order.getStatus().paid()) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单未支付，无法核销");
+        }
+        if (order.getCheckedInAt() != null) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                    "该订单已于 " + order.getCheckedInAt().toLocalTime().withNano(0) + " 核销过");
+        }
+        order.setCheckedInAt(LocalDateTime.now());
+        order.setCheckedInBy(operatorId);
+        orderMapper.updateById(order);
+
+        CheckinResultVO vo = new CheckinResultVO();
+        vo.setOrderId(order.getId());
+        vo.setOrderNo(order.getOrderNo());
+        vo.setUserId(order.getUserId());
+        vo.setNickname(order.getContactName());
+        vo.setPlayerCount(order.getPlayerCount());
+        vo.setSessionId(order.getSessionId());
+        vo.setCheckedInAt(order.getCheckedInAt());
+        if (order.getScriptId() != null) {
+            Script script = scriptMapper.selectById(order.getScriptId());
+            vo.setScriptName(script == null ? null : script.getName());
+        }
+        if (order.getSessionId() != null) {
+            PlaySession session = playSessionMapper.selectById(order.getSessionId());
+            if (session != null) {
+                vo.setSessionNo(session.getSessionNo());
+                vo.setSessionStartTime(session.getStartTime());
+                List<Order> siblings = orderMapper.selectList(Wrappers.<Order>lambdaQuery()
+                        .eq(Order::getSessionId, order.getSessionId())
+                        .in(Order::getStatus, OrderStatus.PAID, OrderStatus.COMPLETED));
+                vo.setSessionPlayerCount(siblings.stream()
+                        .mapToInt(o -> o.getPlayerCount() == null ? 0 : o.getPlayerCount()).sum());
+                vo.setSessionCheckedCount((int) siblings.stream()
+                        .filter(o -> o.getCheckedInAt() != null).count());
+            }
+        }
+        log.info("订单核销 orderNo={} code={} operator={}", order.getOrderNo(), normalized, operatorId);
+        return vo;
+    }
+
+    /**
+     * 入场二维码（SVG）：内容 JBS:{核销码}，可直接内嵌到页面。
+     * 仅订单本人或门店角色可取。
+     */
+    public String checkinQrcode(Long orderId, Long currentUserId, boolean staff) {
+        Order order = require(orderId);
+        if (!staff && !Objects.equals(order.getUserId(), currentUserId)) {
+            throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
+        }
+        if (order.getCheckinCode() == null) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单支付后才会生成入场码");
+        }
+        return buildQrSvg("JBS:" + order.getCheckinCode(), 240);
+    }
+
+    /** 纯 SVG 输出，省掉前端二维码库依赖 */
+    private String buildQrSvg(String content, int size) {
+        try {
+            java.util.Map<EncodeHintType, Object> hints = new java.util.HashMap<>();
+            hints.put(EncodeHintType.MARGIN, 1);
+            hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
+            // size=0 让 zxing 直接返回模块级矩阵（23x23），SVG 用 viewBox 放大，体积小且边缘锐利
+            BitMatrix matrix = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints);
+            int dim = matrix.getWidth();
+            StringBuilder sb = new StringBuilder(2048);
+            sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ").append(dim).append(' ')
+                    .append(dim).append("\" width=\"").append(size).append("\" height=\"").append(size)
+                    .append("\" shape-rendering=\"crispEdges\">")
+                    .append("<rect width=\"").append(dim).append("\" height=\"").append(dim)
+                    .append("\" fill=\"#ffffff\"/>");
+            for (int y = 0; y < dim; y++) {
+                int x = 0;
+                while (x < dim) {
+                    if (!matrix.get(x, y)) {
+                        x++;
+                        continue;
+                    }
+                    int start = x;
+                    while (x < dim && matrix.get(x, y)) {
+                        x++;
+                    }
+                    sb.append("<rect x=\"").append(start).append("\" y=\"").append(y)
+                            .append("\" width=\"").append(x - start).append("\" height=\"1\" fill=\"#000000\"/>");
+                }
+            }
+            return sb.append("</svg>").toString();
+        } catch (Exception e) {
+            log.error("生成核销二维码失败 content={}", content, e);
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "二维码生成失败，请稍后重试");
+        }
+    }
+
     /** 场次结束后把相关订单置为已完成 */
     @Transactional(rollbackFor = Exception.class)
     public int completeBySession(Long sessionId) {
@@ -836,7 +957,30 @@ public class OrderServiceImpl implements OrderService {
         order.setPaidAmount(MoneyUtils.scale(order.getPayAmount()));
         order.setPayType(channel);
         order.setPayTime(LocalDateTime.now());
+        if (order.getCheckinCode() == null) {
+            order.setCheckinCode(generateCheckinCode());
+        }
         orderMapper.updateById(order);
+    }
+
+    /** 去掉易混字符（0/O、1/I）的 8 位核销码，冲突时重试 */
+    private static final char[] CHECKIN_ALPHABET =
+            "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
+    private static final java.security.SecureRandom CHECKIN_RANDOM = new java.security.SecureRandom();
+
+    private String generateCheckinCode() {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            StringBuilder sb = new StringBuilder(8);
+            for (int i = 0; i < 8; i++) {
+                sb.append(CHECKIN_ALPHABET[CHECKIN_RANDOM.nextInt(CHECKIN_ALPHABET.length)]);
+            }
+            String code = sb.toString();
+            Long exists = orderMapper.selectCount(Wrappers.<Order>lambdaQuery().eq(Order::getCheckinCode, code));
+            if (exists == null || exists == 0) {
+                return code;
+            }
+        }
+        throw new BizException(ErrorCode.SYSTEM_ERROR, "核销码生成失败，请重试");
     }
 
     /**
@@ -933,6 +1077,8 @@ public class OrderServiceImpl implements OrderService {
             vo.setPayTime(order.getPayTime());
             vo.setExpireAt(order.getExpireAt());
             vo.setSessionStartTime(order.getSessionStartTime());
+            vo.setCheckinCode(order.getCheckinCode());
+            vo.setCheckedInAt(order.getCheckedInAt());
             vo.setCreatedAt(order.getCreatedAt());
             Script script = scripts.get(order.getScriptId());
             if (script != null) {

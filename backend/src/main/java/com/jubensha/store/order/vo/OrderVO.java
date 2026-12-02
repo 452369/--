@@ -45,6 +45,10 @@ public class OrderVO implements Serializable {
     private LocalDateTime payTime;
     private LocalDateTime expireAt;
     private LocalDateTime sessionStartTime;
+    /** 核销码（支付成功后生成，未支付为空） */
+    private String checkinCode;
+    /** 核销时间，为空表示未核销 */
+    private LocalDateTime checkedInAt;
     private LocalDateTime createdAt;
     /** 待支付剩余秒数 */
     private Long remainSeconds;

@@ -16,6 +16,7 @@ const orderStore = useOrderStore()
 const orderId = computed(() => String(route.params.id ?? ''))
 const payments = ref<PaymentRecordVO[]>([])
 const acting = ref(false)
+const qrSvg = ref('')
 
 const detail = computed(() => orderStore.detail)
 const breakdown = computed(() => orderStore.breakdown)
@@ -24,10 +25,18 @@ async function load(): Promise<void> {
   try {
     await orderStore.fetchDetail(orderId.value)
     payments.value = asList<PaymentRecordVO>(await orderApi.payments(orderId.value).catch(() => []))
+    if (showTicket.value) {
+      qrSvg.value = await orderApi.qrcode(orderId.value).catch(() => '')
+    }
   } catch {
     /* 统一提示 */
   }
 }
+
+/** 已支付/已完成且有核销码才展示入场凭证 */
+const showTicket = computed(
+  () => Boolean(detail.value?.checkinCode) && ['PAID', 'COMPLETED'].includes(String(detail.value?.status)),
+)
 
 async function onCancel(): Promise<void> {
   const ok = await confirm({ title: '取消订单', message: '取消后名额将被释放，确定吗？', danger: true })
@@ -94,6 +103,22 @@ onMounted(() => {
             <van-button size="mini" round plain @click="router.push({ name: 'script-detail', params: { id: String(detail.scriptId) } })">
               查看剧本
             </van-button>
+          </div>
+        </section>
+
+        <!-- 入场凭证 -->
+        <section v-if="showTicket" class="card ticket">
+          <SectionTitle title="入场凭证" :arrow="false" />
+          <div class="ticket__body">
+            <div class="ticket__qr" v-html="qrSvg" />
+            <div class="ticket__meta">
+              <p class="ticket__label">核销码</p>
+              <p class="ticket__code num">{{ detail.checkinCode }}</p>
+              <p class="ticket__tip">到店出示二维码，或直接报这 8 位码给店员</p>
+              <p v-if="detail.checkedInAt" class="ticket__done">
+                已于 {{ formatDateTime(detail.checkedInAt) }} 核销
+              </p>
+            </div>
           </div>
         </section>
 
@@ -182,6 +207,61 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.ticket__body {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 4px 0 2px;
+}
+
+.ticket__qr {
+  flex: none;
+  width: 118px;
+  height: 118px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #fff;
+  line-height: 0;
+}
+
+.ticket__qr :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ticket__meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.ticket__label {
+  font-size: 12px;
+  color: var(--text-tertiary, #8b8b96);
+  margin: 0 0 2px;
+}
+
+.ticket__code {
+  margin: 0 0 6px;
+  font-size: 24px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: var(--text-primary, #f5f5f7);
+}
+
+.ticket__tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary, #a1a1aa);
+}
+
+.ticket__done {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--success, #34c759);
+}
+
 .order-detail__hero {
   position: relative;
   padding: calc(var(--safe-top) + 52px) var(--page-x) var(--sp-6);

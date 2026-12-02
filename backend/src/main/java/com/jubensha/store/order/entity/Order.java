@@ -69,6 +69,11 @@ public class Order extends BaseEntity {
     private PayChannel payType;
     private LocalDateTime payTime;
 
+    /** 核销码：支付成功后生成，玩家凭码/二维码入场 */
+    private String checkinCode;
+    private LocalDateTime checkedInAt;
+    private Long checkedInBy;
+
     /** 支付超时时间，由系统配置 order.pay.timeout.minutes 计算 */
     private LocalDateTime expireAt;
 

@@ -256,6 +256,10 @@ export interface GroupSlotVO {
 export interface OrderVO {
   id: number
   orderNo?: string
+  /** 核销码（支付成功后生成） */
+  checkinCode?: string | null
+  /** 核销时间，为空表示未核销 */
+  checkedInAt?: string | null
   userId?: number
   memberId?: number | null
   orderType?: string

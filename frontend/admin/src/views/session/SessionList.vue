@@ -250,6 +250,38 @@
         </a-descriptions-item>
         <a-descriptions-item label="备注" :span="2">{{ detail.remark || '—' }}</a-descriptions-item>
       </a-descriptions>
+
+      <div v-if="detail" class="checkin-panel">
+        <a-divider orientation="left" style="margin: 16px 0 12px">入场核销</a-divider>
+        <a-space v-perm="'session:checkin'">
+          <a-input
+            v-model:value="checkinCode"
+            placeholder="扫玩家二维码，或输入 8 位核销码"
+            allow-clear
+            style="width: 280px"
+            @press-enter="onCheckinByCode"
+          />
+          <a-button type="primary" :loading="checkinLoading" @click="onCheckinByCode">核销</a-button>
+        </a-space>
+        <a-alert
+          v-if="checkinResult"
+          class="checkin-result"
+          type="success"
+          show-icon
+          :message="`${checkinResult.nickname || '玩家'} 核销成功`"
+          :description="`${checkinResult.scriptName || ''} · ${checkinResult.playerCount || 1} 人 · 本场已到 ${checkinResult.sessionCheckedCount || 0}/${checkinResult.sessionPlayerCount || 0}`"
+        />
+        <ul v-if="detail.orders?.length" class="checkin-list">
+          <li v-for="o in detail.orders" :key="o.id">
+            <span class="checkin-list__name">{{ o.contactName || o.orderNo }}</span>
+            <span class="checkin-list__count num">{{ o.playerCount || 1 }} 人</span>
+            <a-tag :color="o.checkedInAt ? 'green' : 'default'">
+              {{ o.checkedInAt ? '已核销' : '未到' }}
+            </a-tag>
+          </li>
+        </ul>
+        <p v-else class="muted">本场暂无订单</p>
+      </div>
       <EmptyState v-else title="暂无场次数据" />
     </a-drawer>
   </div>
@@ -280,8 +312,10 @@ import {
   listAvailableDms,
   pageSessions,
   type AvailableDm,
+  type SessionDetail,
   type SessionItem
 } from '@/api/session'
+import { checkinOrder } from '@/api/order'
 import { pageDms } from '@/api/dm'
 import { pageScripts, type ScriptItem } from '@/api/script'
 import { formatDate as fmtDate, formatDateTime, formatTime } from '@/utils/format'
@@ -531,8 +565,11 @@ async function onCreateSubmit(): Promise<void> {
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detailError = ref('')
-const detail = ref<SessionItem | null>(null)
+const detail = ref<SessionDetail | null>(null)
 const detailId = ref<number | undefined>(undefined)
+const checkinCode = ref('')
+const checkinLoading = ref(false)
+const checkinResult = ref<Awaited<ReturnType<typeof checkinOrder>> | null>(null)
 
 async function loadDetail(id?: number): Promise<void> {
   if (!id) return
@@ -548,6 +585,25 @@ async function loadDetail(id?: number): Promise<void> {
   }
 }
 
+async function onCheckinByCode(): Promise<void> {
+  const code = checkinCode.value.trim()
+  if (!code) {
+    toast.warning('请扫描或输入核销码')
+    return
+  }
+  checkinLoading.value = true
+  try {
+    checkinResult.value = await checkinOrder({ code, sessionId: detailId.value })
+    toast.success(`${checkinResult.value.nickname || '玩家'} 核销成功`)
+    checkinCode.value = ''
+    await loadDetail(detailId.value)
+  } catch {
+    checkinResult.value = null
+  } finally {
+    checkinLoading.value = false
+  }
+}
+
 function openDetail(record: SessionItem): void {
   detailId.value = record.id
   detailOpen.value = true
@@ -560,6 +616,41 @@ function filterOption(input: string, option: { label: string }): boolean {
 </script>
 
 <style scoped>
+.checkin-panel {
+  margin-top: 4px;
+}
+
+.checkin-result {
+  margin-top: 12px;
+}
+
+.checkin-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checkin-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.checkin-list__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checkin-list__count {
+  color: var(--text-secondary, #8b8b96);
+  font-size: 12px;
+}
+
 .seat-cell {
   display: flex;
   align-items: center;

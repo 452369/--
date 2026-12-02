@@ -118,6 +118,27 @@ public class OrderController {
         return Result.success("退款成功", orderService.refund(id, dto, loginUser.getUserId(), staff));
     }
 
+    @Operation(summary = "入场二维码", description = "返回 SVG（内容 JBS:{核销码}）；仅订单本人或门店角色可取")
+    @GetMapping("/{id}/qrcode")
+    public Result<String> qrcode(@PathVariable Long id, @CurrentUser LoginUser loginUser) {
+        boolean staff = loginUser.isAdmin() || loginUser.hasRole("MANAGER") || loginUser.hasRole("STAFF");
+        return Result.success(orderService.checkinQrcode(id, loginUser.getUserId(), staff));
+    }
+
+    @Operation(summary = "核销入场", description = """
+            门店扫玩家订单二维码（内容 JBS:XXXX）或手工输入 8 位核销码。
+            校验：码存在 → 归属场次（传 sessionId 时）→ 订单已支付 → 未核销；重复核销直接拒绝。
+            """)
+    @PostMapping("/checkin")
+    @PreAuthorize("hasAuthority('session:checkin')")
+    @OperLog(module = "订单管理", operation = "核销入场")
+    public Result<com.jubensha.store.order.vo.CheckinResultVO> checkin(
+            @Valid @RequestBody com.jubensha.store.order.dto.OrderCheckinDTO dto,
+            @CurrentUser LoginUser loginUser) {
+        return Result.success("核销成功",
+                orderService.checkin(dto.getCode(), dto.getSessionId(), loginUser.getUserId()));
+    }
+
     @Operation(summary = "支付回调", description = """
             第三方网关异步回调；验签失败直接拒绝且不改状态，idempotent_key 唯一索引 + 流水
             PENDING→SUCCESS 条件更新保证重复推送只生效一次；匿名可达（安全基线由验签保证）。

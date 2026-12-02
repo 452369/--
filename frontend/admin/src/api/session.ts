@@ -27,6 +27,23 @@ export interface SessionItem {
   remark?: string | null
 }
 
+export interface SessionOrderBrief {
+  id: number
+  orderNo?: string
+  contactName?: string
+  playerCount?: number
+  status?: string
+  payAmount?: number
+  checkedInAt?: string | null
+}
+
+export interface SessionDetail extends SessionItem {
+  orders?: SessionOrderBrief[]
+  playerNames?: string[]
+  orderCount?: number
+  refundAmount?: number
+}
+
 export interface AvailableDm {
   dmId?: number
   id?: number
@@ -64,7 +81,7 @@ export function pageSessions(params: SessionQuery): Promise<PageResult<SessionIt
   return get<PageResult<SessionItem>>('/sessions', params as Record<string, unknown>)
 }
 
-export function getSession(id: number | string): Promise<SessionItem> {
+export function getSession(id: number | string): Promise<SessionDetail> {
   return get<SessionItem>(`/sessions/${id}`)
 }
 

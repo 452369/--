@@ -99,3 +99,17 @@ export function refundOrder(
 export function listOrderPayments(id: number | string): Promise<PaymentRecord[]> {
   return get<PaymentRecord[]>(`/orders/${id}/payments`)
 }
+
+/** 核销入场（扫码/输码）。sessionId 传入时校验订单归属该场次 */
+export function checkinOrder(data: { code: string; sessionId?: number | string }): Promise<{
+  orderId: number
+  orderNo: string
+  nickname?: string
+  scriptName?: string
+  playerCount?: number
+  sessionCheckedCount?: number
+  sessionPlayerCount?: number
+  checkedInAt?: string
+}> {
+  return post(`/orders/checkin`, data)
+}

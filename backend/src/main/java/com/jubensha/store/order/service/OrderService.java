@@ -67,6 +67,12 @@ public interface OrderService {
                                                                com.jubensha.store.script.entity.Script script,
                                                                com.jubensha.store.group.entity.GroupMember member);
 
+    /** 核销入场：code 支持 8 位码或 JBS:XXXX 二维码内容；sessionId 非空时校验订单归属 */
+    com.jubensha.store.order.vo.CheckinResultVO checkin(String code, Long sessionId, Long operatorId);
+
+    /** 入场二维码 SVG（内容 JBS:{核销码}），仅本人或门店可取 */
+    String checkinQrcode(Long orderId, Long currentUserId, boolean staff);
+
     int expireTimeoutOrders();
 
     int completeBySession(Long sessionId);
