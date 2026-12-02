@@ -1,6 +1,7 @@
 /**
  * Toast 与确认弹窗统一封装（业务层不直接依赖 Vant 函数式组件）
  */
+import type { Router } from 'vue-router'
 import { closeToast, showConfirmDialog, showFailToast, showLoadingToast, showSuccessToast, showToast } from 'vant'
 
 export interface ConfirmOptions {
@@ -47,4 +48,21 @@ export function confirm(options: string | ConfirmOptions): Promise<boolean> {
   })
     .then(() => true)
     .catch(() => false)
+}
+
+/**
+ * 下单成功后的统一过渡：屏幕中心加载圈 1 秒，再进入收银台。
+ * 直接硬跳会让「下单 → 支付」之间没有反馈，看起来像卡了一下。
+ */
+export function payWithLoading(router: Router, orderId: number | string): void {
+  showLoadingToast({
+    message: '下单中…',
+    forbidClick: true,
+    duration: 0,
+    loadingType: 'spinner',
+  })
+  window.setTimeout(() => {
+    closeToast()
+    void router.replace({ name: 'order-pay', params: { id: String(orderId) } })
+  }, 1000)
 }

@@ -6,7 +6,7 @@ import type { GroupMemberVO } from '@/api/types'
 import { useGroupStore } from '@/stores/group'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, toNum } from '@/utils/format'
-import { confirm, toastSuccess } from '@/utils/toast'
+import { confirm, payWithLoading, toastSuccess } from '@/utils/toast'
 import { toAvatarItem, userNameOf } from '@/utils/user'
 
 const route = useRoute()
@@ -72,9 +72,15 @@ async function onJoin(): Promise<void> {
   }
   acting.value = true
   try {
-    await groupStore.join(groupId.value)
-    toastSuccess('报名成功，进度条已更新')
-    await load()
+    const data = await groupStore.join(groupId.value)
+    const orderId = (data as { myOrderId?: number | null } | null)?.myOrderId
+    if (orderId) {
+      // 报名即生成订单：同样走 1 秒加载圈再进收银台
+      payWithLoading(router, orderId)
+    } else {
+      toastSuccess('报名成功，进度条已更新')
+      await load()
+    }
   } finally {
     acting.value = false
   }

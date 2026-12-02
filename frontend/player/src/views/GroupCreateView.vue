@@ -7,7 +7,7 @@ import type { GroupSlotVO, ScriptQuery, ScriptVO } from '@/api/types'
 import { useGroupStore } from '@/stores/group'
 import { formatMoney, nextDays, toNum } from '@/utils/format'
 import { asList } from '@/utils/normalize'
-import { toastError, toastSuccess } from '@/utils/toast'
+import { payWithLoading, toastError } from '@/utils/toast'
 
 const route = useRoute()
 const router = useRouter()
@@ -141,12 +141,11 @@ async function onSubmit(): Promise<void> {
       remark: remark.value.trim() || undefined,
       autoFullCar: true,
     })
-    toastSuccess('拼局已创建，先完成支付锁定名额')
     const id = created?.id
     const orderId = (created as { myOrderId?: number | null } | null)?.myOrderId
     if (orderId) {
-      // 报名即下单：创建后直接进收银台，避免订单烂在列表里
-      await router.replace({ name: 'order-pay', params: { id: String(orderId) } })
+      // 报名即下单：居中加载圈 1 秒后进收银台，避免硬跳转像卡住
+      payWithLoading(router, orderId)
     } else if (id) {
       await router.replace({ name: 'group-detail', params: { id: String(id) } })
     } else {
