@@ -103,14 +103,19 @@ public class OrderController {
         return Result.success();
     }
 
-    @Operation(summary = "订单退款", description = "权限 order:refund；按开场前 N 小时规则计算违约金")
+    @Operation(summary = "订单退款", description = """
+            门店/客服需 order:refund（可指定金额、部分退款）；
+            用户自助需 order:refund:apply，只能退本人订单、只能全额、场次开场后不可自助退款。
+            违约金按开场前 N 小时规则在服务端计算，客户端传入的金额对自助退款无效。
+            """)
     @PostMapping("/{id}/refund")
-    @PreAuthorize("hasAuthority('order:refund')")
+    @PreAuthorize("hasAnyAuthority('order:refund','order:refund:apply')")
     @OperLog(module = "订单管理", operation = "订单退款")
     public Result<com.jubensha.store.order.vo.RefundVO> refund(@PathVariable Long id,
                                                                @Valid @RequestBody com.jubensha.store.order.dto.RefundDTO dto,
                                                                @CurrentUser LoginUser loginUser) {
-        return Result.success("退款成功", orderService.refund(id, dto, loginUser.getUserId()));
+        boolean staff = loginUser.isAdmin() || loginUser.hasPermission("order:refund");
+        return Result.success("退款成功", orderService.refund(id, dto, loginUser.getUserId(), staff));
     }
 
     @Operation(summary = "支付回调", description = """

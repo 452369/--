@@ -48,6 +48,9 @@ public class ScriptGroup extends BaseEntity {
 
     private Integer currentPlayers;
 
+    /** 已支付人数：名额锁定与成团判定以支付为准 */
+    private Integer paidPlayers;
+
     /** 下单时的单价快照，避免剧本改价影响历史订单 */
     private BigDecimal pricePerPerson;
 

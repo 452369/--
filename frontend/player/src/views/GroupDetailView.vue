@@ -20,6 +20,8 @@ const acting = ref(false)
 const detail = computed(() => groupStore.detail)
 const need = computed(() => Math.max(1, toNum(detail.value?.needPlayers, 6)))
 const current = computed(() => toNum(detail.value?.currentPlayers))
+const paid = computed(() => toNum(detail.value?.paidPlayers))
+const paidPercent = computed(() => Math.min(100, Math.round((paid.value / need.value) * 100)))
 const percent = computed(() => Math.min(100, Math.round((current.value / need.value) * 100)))
 const remaining = computed(() => Math.max(0, need.value - current.value))
 const isWaiting = computed(() => ['WAITING_FORMING', 'FORMING'].includes(String(detail.value?.status)))
@@ -29,6 +31,15 @@ const isInitiator = computed(
 )
 
 const members = computed<GroupMemberVO[]>(() => detail.value?.members ?? [])
+const myOrderId = computed(() => (detail.value as { myOrderId?: number | null } | null)?.myOrderId ?? null)
+/** 我报名了但还没付钱 → 底部直接给支付入口 */
+const myUnpaid = computed(() => {
+  const me = userStore.profile?.id
+  if (!me) return false
+  const self = members.value.find((m) => Number(m.userId) === Number(me))
+  return self?.status === 'RESERVED'
+})
+const payAmount = computed(() => toNum(detail.value?.pricePerPerson))
 
 /** 成员头像墙：有真实成员用真实昵称与头像，否则按已报名人数生成占位 */
 const memberList = computed(() => {
@@ -47,6 +58,11 @@ async function load(): Promise<void> {
   } catch {
     /* 错误已统一提示 */
   }
+}
+
+function goPay(): void {
+  if (!myOrderId.value) return
+  void router.push({ name: 'order-pay', params: { id: String(myOrderId.value) } })
 }
 
 async function onJoin(): Promise<void> {
@@ -126,14 +142,14 @@ onMounted(() => {
 
         <div class="group-detail__progress">
           <div class="group-detail__progress-head">
-            <span>已报名 <b class="num">{{ current }}</b> / {{ need }} 人</span>
-            <span class="num">{{ percent }}%</span>
+            <span>已报名 <b class="num">{{ current }}</b> / {{ need }} 人 · 已付 <b class="num">{{ paid }}</b> 人</span>
+            <span class="num">{{ paidPercent }}%</span>
           </div>
           <div class="group-detail__bar" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
-            <span class="group-detail__bar-inner" :style="{ width: percent + '%' }" />
+            <span class="group-detail__bar-inner" :style="{ width: paidPercent + '%' }" />
           </div>
           <p class="group-detail__remain">
-            {{ remaining > 0 ? '还差 ' + remaining + ' 人成团' : '人数已满，等待锁局' }}
+            {{ remaining > 0 ? '还差 ' + remaining + ' 人成团' : '人数已满，等待全员支付后锁局' }}
           </p>
         </div>
 
@@ -194,7 +210,7 @@ onMounted(() => {
         <section class="card group-detail__tips">
           <SectionTitle title="拼局规则" :arrow="false" />
           <ul>
-            <li>· 报名后名额立即占用，请在截止时间前完成支付</li>
+            <li>· 报名即生成订单，请在 15 分钟内完成支付，超时名额自动释放</li>
             <li>· 满员后系统自动锁局并生成场次，DM 由门店安排</li>
             <li>· 开场前 24 小时可免费退出，之后退出将产生违约金</li>
             <li>· 未成团时可按门店配置转为整车预约</li>
@@ -203,7 +219,10 @@ onMounted(() => {
       </div>
 
       <div class="action-bar">
-        <van-button v-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">立即报名</van-button>
+        <van-button v-if="myUnpaid && myOrderId" round type="primary" block @click="goPay">
+          去支付 ¥{{ formatMoney(payAmount) }}
+        </van-button>
+        <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">立即报名</van-button>
         <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>
         <van-button v-else round plain block disabled>{{ isWaiting ? '名额已满' : '当前状态不可报名' }}</van-button>
 

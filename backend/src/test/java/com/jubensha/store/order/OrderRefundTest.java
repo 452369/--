@@ -118,7 +118,7 @@ class OrderRefundTest {
 
         RefundDTO dto = new RefundDTO();
         dto.setReason("临时有事");
-        RefundVO vo = orderService.refund(1L, dto, 1L);
+        RefundVO vo = orderService.refund(1L, dto, 1L, true);
 
         assertThat(vo.getAmount()).isEqualByComparingTo("70.00");
         assertThat(vo.getFee()).isEqualByComparingTo("30.00");
@@ -147,7 +147,7 @@ class OrderRefundTest {
 
         RefundDTO dto = new RefundDTO();
         dto.setReason("提前取消");
-        RefundVO vo = orderService.refund(1L, dto, 1L);
+        RefundVO vo = orderService.refund(1L, dto, 1L, true);
 
         assertThat(vo.getAmount()).isEqualByComparingTo("100.00");
         assertThat(vo.getFee()).isEqualByComparingTo("0.00");

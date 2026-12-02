@@ -12,6 +12,7 @@ public enum GroupEvent implements CodeEnum<String> {
     FORM_FULL("FORM_FULL", "满员成团"),
     CREATE_ORDER("CREATE_ORDER", "生成订单"),
     PAY_SUCCESS("PAY_SUCCESS", "全部支付成功"),
+    MEMBER_DROP("MEMBER_DROP", "成员掉队释放名额"),
     LOCK_MANUAL("LOCK_MANUAL", "手动锁局"),
     CONVERT_FULL_CAR("CONVERT_FULL_CAR", "转整车预约"),
     FINISH("FINISH", "场次完成"),

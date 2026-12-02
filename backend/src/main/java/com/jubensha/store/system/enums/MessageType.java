@@ -10,6 +10,7 @@ import lombok.Getter;
 public enum MessageType implements CodeEnum<String> {
 
     GROUP_FORMED("GROUP_FORMED", "拼局成团"),
+    GROUP_MEMBER_DROP("GROUP_MEMBER_DROP", "拼局成员掉队"),
     GROUP_DISSOLVED("GROUP_DISSOLVED", "拼局解散"),
     ORDER_PAID("ORDER_PAID", "订单支付"),
     ORDER_REFUNDED("ORDER_REFUNDED", "订单退款"),

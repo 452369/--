@@ -343,7 +343,7 @@ public class SessionServiceImpl implements SessionService {
                                 com.jubensha.store.order.dto.RefundDTO dto =
                                         new com.jubensha.store.order.dto.RefundDTO();
                                 dto.setReason("场次取消：" + reason);
-                                orderService.refund(id, dto, null);
+                                orderService.refund(id, dto, null, true);
                             } catch (Exception e) {
                                 log.error("场次取消退款失败 orderId={}", id, e);
                             }

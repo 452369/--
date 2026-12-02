@@ -233,53 +233,60 @@ public class OrderServiceImpl implements OrderService {
         return detail(order.getId(), userId, false);
     }
 
-    /** 拼局满员时批量生成订单（一人一单，各自支付） */
+    /** 为拼局成员补单（成团/锁局/转整车时调用；已有订单的成员自动跳过） */
     @Transactional(rollbackFor = Exception.class)
     public void createOrdersForGroup(ScriptGroup group, Script script, List<GroupMember> members) {
         for (GroupMember member : members) {
-            if (member.getOrderId() != null) {
-                continue;
-            }
-            SettlementContext context = contextBuilder.build(member.getUserId(), group.getScriptId(), 1,
-                    group.getPricePerPerson(), null, 0, false);
-            SettlementVO settlement = settlementEngine.settle(context);
-            Member memberInfo = memberService.findByUserId(member.getUserId());
-
-            Order order = new Order();
-            order.setOrderNo(IdGenerator.next(IdGenerator.ORDER));
-            order.setUserId(member.getUserId());
-            order.setMemberId(memberInfo == null ? null : memberInfo.getId());
-            order.setOrderType(OrderType.GROUP);
-            order.setGroupId(group.getId());
-            order.setScriptId(group.getScriptId());
-            order.setSessionId(group.getSessionId());
-            order.setContactName(resolveNickname(member.getUserId()));
-            order.setContactPhone("");
-            order.setPlayerCount(1);
-            order.setUnitPrice(group.getPricePerPerson());
-            order.setTotalAmount(settlement.getTotalAmount());
-            order.setLevelDiscount(settlement.getLevelDiscount());
-            order.setCouponAmount(settlement.getCouponAmount());
-            order.setPointsDeduct(settlement.getPointsDeduct());
-            order.setPromotionAmount(settlement.getPromotionAmount());
-            order.setPayAmount(settlement.getPayAmount());
-            order.setPaidAmount(MoneyUtils.ZERO);
-            order.setRefundAmount(MoneyUtils.ZERO);
-            order.setPointsUsed(0);
-            order.setPointsEarned(0);
-            order.setStatus(OrderStatus.PENDING_PAY);
-            order.setExpireAt(LocalDateTime.now()
-                    .plusMinutes(configService.getInt("order.pay.timeout.minutes", 15)));
-            order.setSessionStartTime(group.getStartTime());
-            order.setRemark("拼局《" + script.getName() + "》自动生成");
-            orderMapper.insert(order);
-
-            member.setOrderId(order.getId());
-            groupMemberMapper.updateById(member);
-            messageService.send(member.getUserId(), MessageType.GROUP_FORMED, "拼局已成团，请尽快支付",
-                    "《" + script.getName() + "》" + group.getGroupNo() + " 已满员，请在 "
-                            + order.getExpireAt() + " 前完成支付，超时订单将自动取消。", group.getId());
+            createOrderForMember(group, script, member);
         }
+    }
+
+    /** 单个成员生成待支付订单：报名即下单，支付成功才算占位 */
+    @Transactional(rollbackFor = Exception.class)
+    public Order createOrderForMember(ScriptGroup group, Script script, GroupMember member) {
+        if (member.getOrderId() != null) {
+            return orderMapper.selectById(member.getOrderId());
+        }
+        SettlementContext context = contextBuilder.build(member.getUserId(), group.getScriptId(), 1,
+                group.getPricePerPerson(), null, 0, false);
+        SettlementVO settlement = settlementEngine.settle(context);
+        Member memberInfo = memberService.findByUserId(member.getUserId());
+
+        Order order = new Order();
+        order.setOrderNo(IdGenerator.next(IdGenerator.ORDER));
+        order.setUserId(member.getUserId());
+        order.setMemberId(memberInfo == null ? null : memberInfo.getId());
+        order.setOrderType(OrderType.GROUP);
+        order.setGroupId(group.getId());
+        order.setScriptId(group.getScriptId());
+        order.setSessionId(group.getSessionId());
+        order.setContactName(resolveNickname(member.getUserId()));
+        order.setContactPhone("");
+        order.setPlayerCount(1);
+        order.setUnitPrice(group.getPricePerPerson());
+        order.setTotalAmount(settlement.getTotalAmount());
+        order.setLevelDiscount(settlement.getLevelDiscount());
+        order.setCouponAmount(settlement.getCouponAmount());
+        order.setPointsDeduct(settlement.getPointsDeduct());
+        order.setPromotionAmount(settlement.getPromotionAmount());
+        order.setPayAmount(settlement.getPayAmount());
+        order.setPaidAmount(MoneyUtils.ZERO);
+        order.setRefundAmount(MoneyUtils.ZERO);
+        order.setPointsUsed(0);
+        order.setPointsEarned(0);
+        order.setStatus(OrderStatus.PENDING_PAY);
+        order.setExpireAt(LocalDateTime.now()
+                .plusMinutes(configService.getInt("order.pay.timeout.minutes", 15)));
+        order.setSessionStartTime(group.getStartTime());
+        order.setRemark("拼局《" + script.getName() + "》自动生成");
+        orderMapper.insert(order);
+
+        member.setOrderId(order.getId());
+        groupMemberMapper.updateById(member);
+        messageService.send(member.getUserId(), MessageType.GROUP_FORMED, "请完成支付以锁定名额",
+                "《" + script.getName() + "》" + group.getGroupNo() + " 已为你生成订单，请在 "
+                        + order.getExpireAt() + " 前完成支付，超时名额将自动释放。", group.getId());
+        return order;
     }
 
     // ==================== 查询 ====================
@@ -684,10 +691,22 @@ public class OrderServiceImpl implements OrderService {
 
     /**
      * 退款：按「开场前 N 小时免费取消，超出按比例收违约金」规则计算。
+     *
+     * @param staff true=门店/客服操作（可用 order:refund，可指定退款金额、可部分退）
+     *              false=用户自助申请（order:refund:apply，只能退自己的订单、只能全额、开场后不可退）
      */
     @Transactional(rollbackFor = Exception.class)
-    public RefundVO refund(Long orderId, RefundDTO dto, Long operatorId) {
+    public RefundVO refund(Long orderId, RefundDTO dto, Long operatorId, boolean staff, boolean chargePenalty) {
         Order order = require(orderId);
+        if (!staff) {
+            if (operatorId == null || !operatorId.equals(order.getUserId())) {
+                throw new BizException(ErrorCode.FORBIDDEN, "无权操作该订单");
+            }
+            LocalDateTime sessionStartForCheck = order.getSessionStartTime();
+            if (sessionStartForCheck != null && !LocalDateTime.now().isBefore(sessionStartForCheck)) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "场次已开场，请联系门店处理退款");
+            }
+        }
         if (!order.getStatus().paid()) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "仅已支付订单可退款");
         }
@@ -697,7 +716,10 @@ public class OrderServiceImpl implements OrderService {
         if (!MoneyUtils.isPositive(refundable)) {
             throw new BizException(ErrorCode.ORDER_REFUND_EXCEED);
         }
-        BigDecimal amount = dto.getAmount() == null ? refundable : MoneyUtils.scale(dto.getAmount());
+        // 退款金额只信服务端：门店可指定金额（部分退款），用户自助一律按可退全额
+        BigDecimal amount = (staff && dto.getAmount() != null)
+                ? MoneyUtils.scale(dto.getAmount())
+                : refundable;
         if (amount.compareTo(refundable) > 0) {
             throw new BizException(ErrorCode.ORDER_REFUND_EXCEED);
         }
@@ -706,7 +728,8 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal feeRate = configService.getDecimal("order.cancel.fee.rate", new BigDecimal("0.30"));
         BigDecimal fee = MoneyUtils.ZERO;
         LocalDateTime sessionStart = order.getSessionStartTime();
-        if (sessionStart != null && LocalDateTime.now().isAfter(sessionStart.minusHours(freeHours))) {
+        if (chargePenalty && sessionStart != null
+                && LocalDateTime.now().isAfter(sessionStart.minusHours(freeHours))) {
             fee = MoneyUtils.min(MoneyUtils.multiply(amount, feeRate), amount);
         }
         BigDecimal actualRefund = MoneyUtils.subtract(amount, fee);
@@ -735,7 +758,9 @@ public class OrderServiceImpl implements OrderService {
                     "ORDER", orderId, "订单 " + order.getOrderNo() + " 退款（违约金 " + fee.toPlainString() + "）", operatorId);
         }
         order.setRefundAmount(MoneyUtils.add(refunded, actualRefund));
-        if (order.getRefundAmount().compareTo(paid) >= 0) {
+        // 用「本次申请是否覆盖了全部可退基数」判定整单退完，而不是比实退金额：
+        // 违约金会让实退 < 实付，比实退金额会导致订单永远停在 PAID，名额不释放、还能反复申请退款
+        if (amount.compareTo(refundable) >= 0) {
             order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND));
         }
         order.setCancelReason(dto.getReason());

@@ -20,6 +20,8 @@ import java.util.stream.Collectors;
  * WAITING_FORMING --CONVERT_FULL_CAR---> PENDING_PAY
  * WAITING_FORMING --CANCEL-------------> CANCELLED
  * WAITING_FORMING --DISSOLVE-----------> DISSOLVED
+ * FORMED          --PAY_SUCCESS--------> LOCKED          （满员且全员已付）
+ * FORMED          --MEMBER_DROP--------> WAITING_FORMING （满员后有人支付超时/退出）
  * FORMED          --CREATE_ORDER-------> PENDING_PAY
  * FORMED          --CANCEL-------------> CANCELLED
  * FORMED          --DISSOLVE-----------> DISSOLVED
@@ -40,6 +42,8 @@ public class GroupStateMachine {
             .transition(GroupStatus.WAITING_FORMING, GroupEvent.CANCEL.getCode(), GroupStatus.CANCELLED)
             .transition(GroupStatus.WAITING_FORMING, GroupEvent.DISSOLVE.getCode(), GroupStatus.DISSOLVED)
             .transition(GroupStatus.FORMED, GroupEvent.CREATE_ORDER.getCode(), GroupStatus.PENDING_PAY)
+            .transition(GroupStatus.FORMED, GroupEvent.PAY_SUCCESS.getCode(), GroupStatus.LOCKED)
+            .transition(GroupStatus.FORMED, GroupEvent.MEMBER_DROP.getCode(), GroupStatus.WAITING_FORMING)
             .transition(GroupStatus.FORMED, GroupEvent.CANCEL.getCode(), GroupStatus.CANCELLED)
             .transition(GroupStatus.FORMED, GroupEvent.DISSOLVE.getCode(), GroupStatus.DISSOLVED)
             .transition(GroupStatus.PENDING_PAY, GroupEvent.PAY_SUCCESS.getCode(), GroupStatus.LOCKED)

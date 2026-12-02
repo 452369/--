@@ -42,6 +42,8 @@ public class GroupVO implements Serializable {
     private Integer needPlayers;
     private Integer minPlayers;
     private Integer currentPlayers;
+    /** 已支付人数：名额锁定以支付为准 */
+    private Integer paidPlayers;
     private BigDecimal pricePerPerson;
     private String status;
     private String statusLabel;

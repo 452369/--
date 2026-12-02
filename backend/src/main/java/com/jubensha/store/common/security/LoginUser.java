@@ -96,6 +96,10 @@ public class LoginUser implements UserDetails, Serializable {
         return roles != null && roles.contains(role);
     }
 
+    public boolean hasPermission(String code) {
+        return permissions != null && permissions.contains(code);
+    }
+
     public boolean isAdmin() {
         return hasRole("ADMIN");
     }

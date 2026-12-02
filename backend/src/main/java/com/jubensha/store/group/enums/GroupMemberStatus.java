@@ -9,8 +9,12 @@ import lombok.Getter;
 @Getter
 public enum GroupMemberStatus implements CodeEnum<String> {
 
+    /** 已报名，待支付（报名即下单，支付前不锁定名额归属） */
+    RESERVED("RESERVED", "待支付"),
     JOINED("JOINED", "已报名"),
     PAID("PAID", "已支付"),
+    /** 支付超时被释放，名额已归还 */
+    EXPIRED("EXPIRED", "已超时"),
     QUIT("QUIT", "已退出"),
     REFUNDED("REFUNDED", "已退款");
 
@@ -29,6 +33,11 @@ public enum GroupMemberStatus implements CodeEnum<String> {
 
     /** 是否占用名额 */
     public boolean occupied() {
-        return this == JOINED || this == PAID;
+        return this == RESERVED || this == JOINED || this == PAID;
+    }
+
+    /** 是否已支付（占位生效） */
+    public boolean paid() {
+        return this == PAID;
     }
 }

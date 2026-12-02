@@ -9,6 +9,7 @@ dist/
 data/logs/*
 !data/logs/.gitkeep
 data/uploads/
+data/backup/
 *.log
 *.log.gz
 

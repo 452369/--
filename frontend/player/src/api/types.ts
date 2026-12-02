@@ -178,6 +178,8 @@ export interface GroupVO {
   needPlayers: number
   minPlayers?: number
   currentPlayers: number
+  /** 已支付人数（名额锁定以支付为准） */
+  paidPlayers?: number
   pricePerPerson?: number | string
   status: string
   autoFullCar?: number | boolean
@@ -193,6 +195,8 @@ export interface GroupVO {
   joined?: boolean
   joinedFlag?: boolean
   isInitiator?: boolean
+  /** 当前用户在该拼局下的订单（用于直接跳支付） */
+  myOrderId?: number | null
   createdAt?: string
 }
 

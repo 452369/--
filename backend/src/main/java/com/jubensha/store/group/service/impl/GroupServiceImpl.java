@@ -116,6 +116,7 @@ public class GroupServiceImpl implements GroupService {
         group.setNeedPlayers(dto.getPlayers());
         group.setMinPlayers(minPlayers);
         group.setCurrentPlayers(1);
+        group.setPaidPlayers(0);
         group.setPricePerPerson(script.getPrice());
         group.setStatus(GroupStatus.WAITING_FORMING);
         group.setAutoFullCar(dto.getAutoFullCar() == null ? 1 : (Boolean.TRUE.equals(dto.getAutoFullCar()) ? 1 : 0));
@@ -127,10 +128,13 @@ public class GroupServiceImpl implements GroupService {
         leader.setGroupId(group.getId());
         leader.setUserId(userId);
         leader.setMemberRole(GroupMemberRole.LEADER);
-        leader.setStatus(GroupMemberStatus.JOINED);
+        leader.setStatus(GroupMemberStatus.RESERVED);
         leader.setSeats(1);
         leader.setJoinedAt(LocalDateTime.now());
         groupMemberMapper.insert(leader);
+
+        // 报名即下单：发起人立即拿到待支付订单，前端据此直接跳支付页
+        orderService.createOrderForMember(group, script, leader);
 
         log.info("拼局创建成功 groupNo={} scriptId={} 目标人数={}", group.getGroupNo(), script.getId(), dto.getPlayers());
         return detail(group.getId(), userId);
@@ -149,7 +153,7 @@ public class GroupServiceImpl implements GroupService {
         if (Boolean.TRUE.equals(query.getMine()) && userId != null) {
             List<Long> groupIds = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                             .eq(GroupMember::getUserId, userId)
-                            .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)).stream()
+                            .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)).stream()
                     .map(GroupMember::getGroupId).toList();
             if (groupIds.isEmpty()) {
                 return PageResult.empty(query.currentPage(), query.pageSize());
@@ -180,7 +184,7 @@ public class GroupServiceImpl implements GroupService {
         }
         List<GroupMember> all = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                 .in(GroupMember::getGroupId, groupIds)
-                .notIn(GroupMember::getStatus, GroupMemberStatus.QUIT, GroupMemberStatus.REFUNDED)
+                .notIn(GroupMember::getStatus, GroupMemberStatus.QUIT, GroupMemberStatus.REFUNDED, GroupMemberStatus.EXPIRED)
                 .orderByAsc(GroupMember::getMemberRole, GroupMember::getJoinedAt));
         if (all.isEmpty()) {
             return Map.of();
@@ -244,7 +248,8 @@ public class GroupServiceImpl implements GroupService {
         List<GroupMemberVO> memberVos = new ArrayList<>();
         for (GroupMember member : members) {
             // 已退出 / 已退款成员不在成员列表展示
-            if (member.getStatus() == GroupMemberStatus.QUIT || member.getStatus() == GroupMemberStatus.REFUNDED) {
+            if (member.getStatus() == GroupMemberStatus.QUIT || member.getStatus() == GroupMemberStatus.REFUNDED
+                    || member.getStatus() == GroupMemberStatus.EXPIRED) {
                 continue;
             }
             memberVos.add(toMemberVo(member, users));
@@ -279,7 +284,8 @@ public class GroupServiceImpl implements GroupService {
         Long joined = groupMemberMapper.selectCount(Wrappers.<GroupMember>lambdaQuery()
                 .eq(GroupMember::getGroupId, groupId)
                 .eq(GroupMember::getUserId, userId)
-                .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID));
+                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED,
+                        GroupMemberStatus.PAID));
         if (joined != null && joined > 0) {
             throw new BizException(ErrorCode.GROUP_ALREADY_JOINED);
         }
@@ -289,24 +295,44 @@ public class GroupServiceImpl implements GroupService {
         member.setGroupId(groupId);
         member.setUserId(userId);
         member.setMemberRole(GroupMemberRole.MEMBER);
-        member.setStatus(GroupMemberStatus.JOINED);
+        member.setStatus(GroupMemberStatus.RESERVED);
         member.setSeats(1);
         member.setJoinedAt(LocalDateTime.now());
         groupMemberMapper.insert(member);
 
         group.setCurrentPlayers(group.getCurrentPlayers() + 1);
-        scriptGroupMapper.updateById(group);
+        int rows = scriptGroupMapper.updateById(group);
+        if (rows == 0) {
+            // 乐观锁冲突：并发下名额已被抢走
+            throw new BizException(ErrorCode.GROUP_FULL);
+        }
         // 重新读取，避免乐观锁导致的脏值
         group = require(groupId);
+
+        // 报名即下单：支付成功后才真正锁定名额
+        orderService.createOrderForMember(group, scriptService.require(group.getScriptId()), member);
 
         messageService.send(group.getInitiatorId(), MessageType.GROUP_FORMED, "有玩家加入了你的拼局",
                 "拼局 " + group.getGroupNo() + " 当前 " + group.getCurrentPlayers() + "/"
                         + group.getNeedPlayers() + " 人。", groupId);
 
         if (group.getCurrentPlayers() >= group.getNeedPlayers()) {
-            formGroup(group, null);
+            markFormed(group);
         }
         return detail(groupId, userId);
+    }
+
+    /** 满员：进入「等待全员支付」状态，不再生成订单（报名时已生成） */
+    private void markFormed(ScriptGroup group) {
+        if (group.getStatus() != GroupStatus.WAITING_FORMING) {
+            return;
+        }
+        group.setStatus(groupStateMachine.fire(group.getStatus(), GroupEvent.FORM_FULL));
+        group.setFormedAt(LocalDateTime.now());
+        scriptGroupMapper.updateById(group);
+        notifyMembers(group.getId(), MessageType.GROUP_FORMED, "拼局已满员，等待全员支付",
+                "拼局 " + group.getGroupNo() + " 已满员（" + group.getPaidPlayers() + "/"
+                        + group.getNeedPlayers() + " 已支付），请未支付的玩家尽快完成支付，超时将释放名额。");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -316,7 +342,7 @@ public class GroupServiceImpl implements GroupService {
             GroupMember member = groupMemberMapper.selectOne(Wrappers.<GroupMember>lambdaQuery()
                     .eq(GroupMember::getGroupId, groupId)
                     .eq(GroupMember::getUserId, userId)
-                    .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)
+                    .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)
                     .last("limit 1"));
             if (member == null) {
                 throw new BizException(ErrorCode.GROUP_NOT_JOINED);
@@ -329,15 +355,29 @@ public class GroupServiceImpl implements GroupService {
                     && LocalDateTime.now().isAfter(group.getStartTime().minusHours(advanceHours))) {
                 throw new BizException(ErrorCode.GROUP_QUIT_FORBIDDEN, advanceHours);
             }
-            if (member.getOrderId() != null) {
-                orderService.cancel(member.getOrderId(), "退出拼局", userId, false);
-            }
+            // 先落成员状态与名额，再处理订单：订单事件回调会跳过已退出/已退款的成员，避免重复扣减
+            boolean wasPaid = member.getStatus() == GroupMemberStatus.PAID;
             member.setStatus(GroupMemberStatus.QUIT);
             member.setQuitAt(LocalDateTime.now());
             groupMemberMapper.updateById(member);
 
-            group.setCurrentPlayers(Math.max(group.getCurrentPlayers() - 1, 0));
+            group.setCurrentPlayers(Math.max(nz(group.getCurrentPlayers()) - 1, 0));
+            if (wasPaid) {
+                group.setPaidPlayers(Math.max(nz(group.getPaidPlayers()) - 1, 0));
+            }
             scriptGroupMapper.updateById(group);
+
+            if (member.getOrderId() != null) {
+                if (wasPaid) {
+                    // 已支付：走退款（按开场时间窗计算违约金）
+                    com.jubensha.store.order.dto.RefundDTO dto = new com.jubensha.store.order.dto.RefundDTO();
+                    dto.setReason("退出拼局");
+                    orderService.refund(member.getOrderId(), dto, userId, false);
+                } else {
+                    // 未支付：直接关闭订单
+                    orderService.cancel(member.getOrderId(), "退出拼局", userId, false);
+                }
+            }
             return null;
         });
     }
@@ -432,34 +472,109 @@ public class GroupServiceImpl implements GroupService {
                 "拼局 " + group.getGroupNo() + " 已取消：" + group.getCancelReason());
     }
 
-    /** 到截止时间仍未满员：按配置转整车预约或自动解散 */
+    /**
+     * 定时回收：
+     * ① 招募中（WAITING_FORMING / FORMED）过期未满 → 转整车或解散（已付全额退）；
+     * ② PENDING_PAY 僵尸局（截止后仍未完成支付）→ 关单 + 解散。
+     */
     @Transactional(rollbackFor = Exception.class)
     public int dissolveExpiredGroups() {
-        List<ScriptGroup> groups = scriptGroupMapper.selectList(Wrappers.<ScriptGroup>lambdaQuery()
-                .eq(ScriptGroup::getStatus, GroupStatus.WAITING_FORMING)
-                .lt(ScriptGroup::getDeadlineAt, LocalDateTime.now())
-                .last("limit 100"));
+        // 列表接口与定时任务都会触发，加锁避免并发重复退款；拿不到锁说明已有实例在处理，本轮跳过
+        try {
+            return distributedLock.executeWithLock("jbs:lock:group:dissolve", 0, 180, this::doDissolveExpired);
+        } catch (BizException e) {
+            log.debug("拼局回收已被其他线程占用，跳过本轮");
+            return 0;
+        }
+    }
+
+    private int doDissolveExpired() {
         int count = 0;
-        for (ScriptGroup group : groups) {
+        LocalDateTime now = LocalDateTime.now();
+        List<ScriptGroup> recruitingExpired = scriptGroupMapper.selectList(Wrappers.<ScriptGroup>lambdaQuery()
+                .in(ScriptGroup::getStatus, GroupStatus.WAITING_FORMING, GroupStatus.FORMED)
+                .lt(ScriptGroup::getDeadlineAt, now)
+                .last("limit 100"));
+        for (ScriptGroup group : recruitingExpired) {
             try {
+                boolean full = nz(group.getCurrentPlayers()) >= nz(group.getNeedPlayers());
                 boolean autoFullCar = group.getAutoFullCar() != null && group.getAutoFullCar() == 1
                         && configService.getBoolean("group.auto.full.car", true);
-                if (autoFullCar) {
+                // 已满员却仍未锁定 = 有人始终不付款，不再转整车（没有剩余名额），直接解散退款
+                if (autoFullCar && !full) {
                     convertFullCar(group.getId(), null);
                 } else {
-                    group.setStatus(groupStateMachine.fire(group.getStatus(), GroupEvent.DISSOLVE));
-                    group.setCancelReason("到截止时间未成团，已自动解散");
-                    group.setCancelledAt(LocalDateTime.now());
-                    scriptGroupMapper.updateById(group);
-                    notifyMembers(group.getId(), MessageType.GROUP_DISSOLVED, "拼局已解散",
-                            "拼局 " + group.getGroupNo() + " 到期未满员，已自动解散，欢迎重新发起。");
+                    dissolveGroup(group, "到截止时间未成团，已自动解散");
                 }
                 count++;
             } catch (Exception e) {
                 log.warn("处理超时拼局失败 groupNo={} err={}", group.getGroupNo(), e.getMessage());
             }
         }
+
+        // 僵尸局：卡在待支付超过 2 小时（历史数据与异常路径兜底）
+        List<ScriptGroup> zombies = scriptGroupMapper.selectList(Wrappers.<ScriptGroup>lambdaQuery()
+                .eq(ScriptGroup::getStatus, GroupStatus.PENDING_PAY)
+                .lt(ScriptGroup::getDeadlineAt, now.minusHours(2))
+                .last("limit 50"));
+        for (ScriptGroup group : zombies) {
+            try {
+                dissolveGroup(group, "拼局长时间未完成支付，已自动解散");
+                count++;
+            } catch (Exception e) {
+                log.warn("回收僵尸拼局失败 groupNo={} err={}", group.getGroupNo(), e.getMessage());
+            }
+        }
         return count;
+    }
+
+    /**
+     * 解散拼局：关闭未付订单 + 已付全额退款（拼局未成团不收违约金）+ 通知。
+     */
+    private void dissolveGroup(ScriptGroup group, String reason) {
+        // 先落终态：后续关单/退款会触发订单事件，事件回调看到终态就不会再流转或重复解散
+        ScriptGroup fresh = require(group.getId());
+        if (fresh.getStatus().finished()) {
+            return;
+        }
+        fresh.setStatus(groupStateMachine.fire(fresh.getStatus(), GroupEvent.DISSOLVE));
+        fresh.setCancelReason(reason);
+        fresh.setCancelledAt(LocalDateTime.now());
+        scriptGroupMapper.updateById(fresh);
+
+        // 通知必须在成员状态被改成 EXPIRED/REFUNDED 之前发，否则筛选不到收件人
+        notifyMembers(fresh.getId(), MessageType.GROUP_DISSOLVED, "拼局已解散",
+                "拼局 " + fresh.getGroupNo() + " " + reason + "。已支付的款项将全额原路退回。");
+
+        List<Order> pending = orderMapper.selectList(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getGroupId, group.getId())
+                .eq(Order::getStatus, OrderStatus.PENDING_PAY));
+        for (Order order : pending) {
+            try {
+                orderService.cancel(order.getId(), reason, order.getUserId(), true);
+            } catch (Exception e) {
+                log.warn("解散拼局关单失败 orderNo={} err={}", order.getOrderNo(), e.getMessage());
+            }
+        }
+
+        List<GroupMember> paidMembers = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
+                .eq(GroupMember::getGroupId, group.getId())
+                .eq(GroupMember::getStatus, GroupMemberStatus.PAID));
+        for (GroupMember member : paidMembers) {
+            if (member.getOrderId() == null) {
+                continue;
+            }
+            try {
+                com.jubensha.store.order.dto.RefundDTO dto = new com.jubensha.store.order.dto.RefundDTO();
+                dto.setReason(reason + "，全额退款");
+                // chargePenalty=false：拼局没成，不能扣违约金
+                orderService.refund(member.getOrderId(), dto, null, true, false);
+            } catch (Exception e) {
+                log.warn("拼局解散退款失败 groupId={} userId={} err={}", group.getId(), member.getUserId(), e.getMessage());
+            }
+        }
+
+        log.info("拼局解散 groupNo={} 原因={}", fresh.getGroupNo(), reason);
     }
 
     // ==================== 可用时段 ====================
@@ -515,7 +630,7 @@ public class GroupServiceImpl implements GroupService {
 
     // ==================== 事件订阅 ====================
 
-    /** 订单支付成功：更新成员状态，全员支付后锁定拼局 */
+    /** 订单支付成功：成员转入已支付，满员且全员已付则锁定场次 */
     @EventListener
     @Transactional(rollbackFor = Exception.class)
     public void onOrderPaid(OrderPaidEvent event) {
@@ -529,14 +644,29 @@ public class GroupServiceImpl implements GroupService {
         GroupMember member = groupMemberMapper.selectOne(Wrappers.<GroupMember>lambdaQuery()
                 .eq(GroupMember::getGroupId, group.getId())
                 .eq(GroupMember::getUserId, event.getUserId())
-                .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)
+                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED,
+                        GroupMemberStatus.PAID)
                 .last("limit 1"));
+        boolean firstPay = false;
         if (member != null) {
+            firstPay = member.getStatus() != GroupMemberStatus.PAID;
             member.setStatus(GroupMemberStatus.PAID);
             member.setOrderId(event.getOrderId());
             groupMemberMapper.updateById(member);
         }
+        // 重复回调不重复计数
+        if (firstPay) {
+            group.setPaidPlayers(Math.min(nz(group.getPaidPlayers()) + 1, nz(group.getNeedPlayers())));
+            scriptGroupMapper.updateById(group);
+        }
         group = require(group.getId());
+
+        // 报名即付流程：满员（FORMED）且全员已付 → 直接锁场
+        if (group.getStatus() == GroupStatus.FORMED && nz(group.getPaidPlayers()) >= nz(group.getNeedPlayers())) {
+            lockFullyPaidGroup(group);
+            return;
+        }
+        // 旧流程兼容：手动锁局/转整车后统一支付
         if (group.getStatus() != GroupStatus.PENDING_PAY) {
             return;
         }
@@ -556,19 +686,75 @@ public class GroupServiceImpl implements GroupService {
         }
     }
 
+    /** 全员已付：创建场次、回填订单场次、锁局并通知 */
+    private void lockFullyPaidGroup(ScriptGroup group) {
+        Script script = scriptService.require(group.getScriptId());
+        PlaySession session = ensureSession(group, script);
+        // 报名时订单已生成，此时补上 sessionId，结场才能按场次完成订单
+        orderMapper.update(null, Wrappers.<Order>lambdaUpdate()
+                .eq(Order::getGroupId, group.getId())
+                .isNull(Order::getSessionId)
+                .set(Order::getSessionId, session.getId()));
+        group.setStatus(groupStateMachine.fire(group.getStatus(), GroupEvent.PAY_SUCCESS));
+        group.setLockedAt(LocalDateTime.now());
+        scriptGroupMapper.updateById(group);
+        notifyMembers(group.getId(), MessageType.GROUP_FORMED, "拼局已成团",
+                "拼局 " + group.getGroupNo() + " 全员支付完成，场次已锁定，请准时到场！");
+        log.info("拼局锁定 groupNo={} 已付 {}/{}", group.getGroupNo(), group.getPaidPlayers(), group.getNeedPlayers());
+    }
+
+    /**
+     * 订单取消 / 退款：释放名额。
+     * 支付超时 → 成员 EXPIRED 并归还名额；退款 → 成员 REFUNDED。
+     * 满员后有人掉队时拼局退回招募状态。
+     */
     @EventListener
     @Transactional(rollbackFor = Exception.class)
     public void onOrderCancelled(OrderCancelledEvent event) {
-        if (event.getGroupId() == null || event.isRefund()) {
+        if (event.getGroupId() == null) {
             return;
         }
         GroupMember member = groupMemberMapper.selectOne(Wrappers.<GroupMember>lambdaQuery()
                 .eq(GroupMember::getGroupId, event.getGroupId())
                 .eq(GroupMember::getUserId, event.getUserId())
+                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED,
+                        GroupMemberStatus.PAID)
                 .last("limit 1"));
-        if (member != null && member.getStatus() == GroupMemberStatus.PAID) {
-            member.setStatus(GroupMemberStatus.REFUNDED);
-            groupMemberMapper.updateById(member);
+        // 成员已退出/已释放，或订单不是该成员当前绑定的那一单 → 不处理，避免重复扣减名额
+        if (member == null
+                || (member.getOrderId() != null && event.getOrderId() != null
+                && !member.getOrderId().equals(event.getOrderId()))) {
+            return;
+        }
+        ScriptGroup group = scriptGroupMapper.selectById(event.getGroupId());
+        if (group == null) {
+            return;
+        }
+        boolean wasPaid = member.getStatus() == GroupMemberStatus.PAID;
+        member.setStatus(event.isRefund() ? GroupMemberStatus.REFUNDED : GroupMemberStatus.EXPIRED);
+        groupMemberMapper.updateById(member);
+
+        group.setCurrentPlayers(Math.max(nz(group.getCurrentPlayers()) - 1, 0));
+        if (wasPaid) {
+            group.setPaidPlayers(Math.max(nz(group.getPaidPlayers()) - 1, 0));
+        }
+        scriptGroupMapper.updateById(group);
+
+        if (group.getStatus() == GroupStatus.FORMED && nz(group.getCurrentPlayers()) < nz(group.getNeedPlayers())) {
+            group.setStatus(groupStateMachine.fire(group.getStatus(), GroupEvent.MEMBER_DROP));
+            group.setFormedAt(null);
+            scriptGroupMapper.updateById(group);
+            messageService.send(group.getInitiatorId(), MessageType.GROUP_MEMBER_DROP, "有玩家未完成支付",
+                    "拼局 " + group.getGroupNo() + " 有成员未支付或已退出，名额已释放（"
+                            + group.getCurrentPlayers() + "/" + group.getNeedPlayers()
+                            + "），可继续招募。", group.getId());
+        }
+
+        // 发起人都走了，局没有意义：直接解散（已付的会全额退回）
+        if (member.getMemberRole() == GroupMemberRole.LEADER
+                && !group.getStatus().finished()
+                && group.getStatus() != GroupStatus.LOCKED) {
+            dissolveGroup(group, "发起人未完成支付，拼局已解散");
         }
     }
 
@@ -596,7 +782,7 @@ public class GroupServiceImpl implements GroupService {
     private void createMemberOrders(ScriptGroup group, Script script, PlaySession session) {
         List<GroupMember> members = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                 .eq(GroupMember::getGroupId, group.getId())
-                .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID));
+                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID));
         orderService.createOrdersForGroup(group, script, members);
         if (group.getOrderId() == null) {
             GroupMember leader = members.stream()
@@ -630,7 +816,7 @@ public class GroupServiceImpl implements GroupService {
     private void assertUserTimeFree(Long userId, ScriptGroup group) {
         List<Long> myGroupIds = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                         .eq(GroupMember::getUserId, userId)
-                        .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)).stream()
+                        .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID)).stream()
                 .map(GroupMember::getGroupId).toList();
         if (myGroupIds.isEmpty()) {
             return;
@@ -690,8 +876,13 @@ public class GroupServiceImpl implements GroupService {
     private void notifyMembers(Long groupId, MessageType type, String title, String content) {
         groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                         .eq(GroupMember::getGroupId, groupId)
-                        .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID))
+                        .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID))
                 .forEach(member -> messageService.send(member.getUserId(), type, title, content, groupId));
+    }
+
+    /** null 安全的整数取值 */
+    private static int nz(Integer value) {
+        return value == null ? 0 : value;
     }
 
     public ScriptGroup require(Long id) {
@@ -716,6 +907,7 @@ public class GroupServiceImpl implements GroupService {
         vo.setNeedPlayers(group.getNeedPlayers());
         vo.setMinPlayers(group.getMinPlayers());
         vo.setCurrentPlayers(group.getCurrentPlayers());
+        vo.setPaidPlayers(group.getPaidPlayers() == null ? 0 : group.getPaidPlayers());
         vo.setPricePerPerson(group.getPricePerPerson());
         vo.setStatus(group.getStatus() == null ? null : group.getStatus().getCode());
         vo.setStatusLabel(group.getStatus() == null ? null : group.getStatus().getLabel());
@@ -746,7 +938,7 @@ public class GroupServiceImpl implements GroupService {
             var joined = groupMemberMapper.selectCount(Wrappers.<GroupMember>lambdaQuery()
                     .eq(GroupMember::getGroupId, group.getId())
                     .eq(GroupMember::getUserId, userId)
-                    .in(GroupMember::getStatus, GroupMemberStatus.JOINED, GroupMemberStatus.PAID));
+                    .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED, GroupMemberStatus.PAID));
             vo.setJoined(joined != null && joined > 0);
             vo.setOwner(userId.equals(group.getInitiatorId()));
         } else {

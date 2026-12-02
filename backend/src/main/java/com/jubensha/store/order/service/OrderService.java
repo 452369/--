@@ -49,7 +49,23 @@ public interface OrderService {
 
     void cancel(Long orderId, String reason, Long operatorId, boolean admin);
 
-    RefundVO refund(Long orderId, RefundDTO dto, Long operatorId);
+    /**
+     * 退款。
+     *
+     * @param staff         门店/客服操作（可指定金额、部分退款）
+     * @param chargePenalty 是否按开场时间窗收违约金；拼局未成团解散时应传 false 全额退
+     */
+    RefundVO refund(Long orderId, RefundDTO dto, Long operatorId, boolean staff, boolean chargePenalty);
+
+    /** 默认按规则收违约金 */
+    default RefundVO refund(Long orderId, RefundDTO dto, Long operatorId, boolean staff) {
+        return refund(orderId, dto, operatorId, staff, true);
+    }
+
+    /** 为单个成员生成待支付订单（报名即下单） */
+    com.jubensha.store.order.entity.Order createOrderForMember(com.jubensha.store.group.entity.ScriptGroup group,
+                                                               com.jubensha.store.script.entity.Script script,
+                                                               com.jubensha.store.group.entity.GroupMember member);
 
     int expireTimeoutOrders();
 
