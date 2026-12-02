@@ -35,7 +35,7 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:jubensha_store}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
     username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:root123456}
+    password: ${DB_PASSWORD}
     hikari:
       minimum-idle: 5
       maximum-pool-size: 20
@@ -47,7 +47,7 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+      password: ${REDIS_PASSWORD}
       database: ${REDIS_DATABASE:0}
       timeout: 5000ms
       lettuce:
@@ -81,8 +81,8 @@ mybatis-plus:
       update-strategy: not_null
 
 jwt:
-  # 生产环境务必通过环境变量覆盖，长度需 >= 64 字节
-  secret: ${JWT_SECRET:jubensha-store-default-secret-key-please-override-in-production-2024}
+  # 无默认值：必须通过环境变量注入，长度需 >= 32 字节
+  secret: ${JWT_SECRET}
   # 访问令牌有效期（秒）
   expire-seconds: ${JWT_EXPIRE_SECONDS:86400}
   header: Authorization
@@ -115,6 +115,8 @@ app:
   pay:
     # 支付网关：mock=模拟支付(演示) / wechat=微信支付(需商户号配置后启用)
     channel: ${PAY_CHANNEL:mock}
+    # 回调验签密钥：生产必须通过 PAY_CALLBACK_SECRET 注入
+    callback-secret: ${PAY_CALLBACK_SECRET:dev-only-callback-secret-change-me}
   idempotent:
     enabled: true
     # 幂等键保留时间（秒）

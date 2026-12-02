@@ -13,15 +13,23 @@ import argparse
 import io
 import os
 import random
+import shutil
 import subprocess
 from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, 'out')
 SQL_FILE = os.path.join(OUT_DIR, 'seed_group_community.sql')
-MYSQL = r'C:\Program Files\MySQL\MySQL Server 5.7\bin\mysql.exe'
-DB = 'jubensha_store'
-DB_PWD = '452369'
+MYSQL = os.environ.get('MYSQL_CLIENT') or shutil.which('mysql') or 'mysql'
+DB_USER = os.environ.get('DB_USER', 'jubensha')
+DB = os.environ.get('DB_NAME', 'jubensha_store')
+
+
+def db_env():
+    pwd = os.environ.get('MYSQL_PWD')
+    if not pwd:
+        raise SystemExit('请设置环境变量 MYSQL_PWD（数据库口令）')
+    return {**os.environ, 'MYSQL_PWD': pwd}
 
 GROUP_COUNT = 32
 POST_COUNT = 26
@@ -49,9 +57,10 @@ def esc(v):
 
 def run_sql(sql_text):
     """执行查询并返回 TSV 文本（只读用途）"""
-    args = [MYSQL, '-uroot', f'-p{DB_PWD}', '--default-character-set=utf8mb4',
+    args = [MYSQL, f'-u{DB_USER}', '--default-character-set=utf8mb4',
             DB, '-N', '-B', '-e', sql_text]
-    r = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    r = subprocess.run(args, env=db_env(), capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
     return r.stdout
 
 
@@ -360,11 +369,13 @@ def main():
 
     if args.apply:
         print('执行中 ...')
-        r = subprocess.run(
-            [MYSQL, '-uroot', f'-p{DB_PWD}', '--default-character-set=utf8mb4', DB],
-            stdin=io.open(SQL_FILE, encoding='utf-8'),
-            capture_output=True, text=True, encoding='utf-8', errors='replace',
-        )
+        with io.open(SQL_FILE, encoding='utf-8') as f:
+            r = subprocess.run(
+                [MYSQL, f'-u{DB_USER}', '--default-character-set=utf8mb4', DB],
+                stdin=f,
+                env=db_env(),
+                capture_output=True, text=True, encoding='utf-8', errors='replace',
+            )
         print('STDOUT:\n' + (r.stdout or '').strip()[:600])
         if r.returncode != 0:
             print('STDERR:\n' + (r.stderr or '').strip()[:1500])

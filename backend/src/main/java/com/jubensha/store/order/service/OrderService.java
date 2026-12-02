@@ -13,6 +13,7 @@ import com.jubensha.store.order.dto.RefundDTO;
 import com.jubensha.store.order.entity.Order;
 import com.jubensha.store.order.vo.OrderDetailVO;
 import com.jubensha.store.order.vo.OrderVO;
+import com.jubensha.store.order.vo.PayResultVO;
 import com.jubensha.store.order.vo.PaymentVO;
 import com.jubensha.store.order.vo.RefundVO;
 import com.jubensha.store.order.vo.SettlementVO;
@@ -36,9 +37,15 @@ public interface OrderService {
 
     PageResult<PaymentVO> payments(Long orderId, PageQuery query);
 
-    OrderDetailVO pay(Long orderId, PayDTO dto, Long userId);
+    PayResultVO pay(Long orderId, PayDTO dto, Long userId);
 
     void handleCallback(PaymentCallbackDTO dto);
+
+    /** 模拟支付确认：仅 app.pay.channel=mock 可用，内部生成合法签名后复用回调逻辑 */
+    void mockConfirm(String paymentNo, Long userId);
+
+    /** 当前激活的支付网关渠道（mock / wechat / NONE） */
+    String activePayChannel();
 
     void cancel(Long orderId, String reason, Long operatorId, boolean admin);
 

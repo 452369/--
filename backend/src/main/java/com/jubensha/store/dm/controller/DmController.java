@@ -10,8 +10,11 @@ import com.jubensha.store.common.annotation.OperLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 
@@ -22,6 +25,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/dms")
 @RequiredArgsConstructor
+@Validated
 public class DmController {
 
     private final com.jubensha.store.dm.service.DmService dmService;
@@ -117,7 +121,7 @@ public class DmController {
     @PreAuthorize("hasAuthority('dm:performance') or hasAuthority('statistics:view')")
     public Result<List<com.jubensha.store.dm.vo.DmPerformanceVO>> ranking(
             @RequestParam(defaultValue = "MONTH") String period,
-            @RequestParam(defaultValue = "20") Integer limit) {
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) Integer limit) {
         LocalDate today = LocalDate.now();
         LocalDate from = switch (period == null ? "MONTH" : period.toUpperCase()) {
             case "WEEK" -> today.minusDays(6);

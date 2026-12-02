@@ -18,7 +18,7 @@ foreach ($dir in @($player, $admin)) {
 }
 
 Write-Host "启动玩家端 H5  -> http://localhost:5173" -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$player'; pnpm dev"
+Start-Process powershell -ArgumentList '-NoExit', '-Command', 'pnpm dev' -WorkingDirectory $player
 
 Write-Host "启动管理端 PC  -> http://localhost:5174" -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$admin'; pnpm dev --port 5174"
+Start-Process powershell -ArgumentList '-NoExit', '-Command', 'pnpm dev --port 5174' -WorkingDirectory $admin

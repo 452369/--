@@ -57,8 +57,9 @@ export const useUserStore = defineStore('user', {
     async fetchInfo(): Promise<UserInfo> {
       const me = await getMe()
       this.info = me
-      if (me.roles && me.roles.length) this.roles = me.roles
-      if (me.permissions && me.permissions.length) this.permissions = me.permissions
+      // 无条件覆盖：后端返回空数组表示角色/权限已被撤销
+      this.roles = me.roles ?? []
+      this.permissions = me.permissions ?? []
       this.loaded = true
       return me
     },

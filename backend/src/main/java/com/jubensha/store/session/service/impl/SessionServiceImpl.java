@@ -329,16 +329,25 @@ public class SessionServiceImpl implements SessionService {
         session.setRemark(reason);
         playSessionMapper.updateById(session);
         dmScheduleService.releaseBySession(sessionId);
-        orderMapper.selectList(Wrappers.<Order>lambdaQuery()
+        var paidOrderIds = orderMapper.selectList(Wrappers.<Order>lambdaQuery()
                         .eq(Order::getSessionId, sessionId)
                         .eq(Order::getStatus, OrderStatus.PAID))
-                .forEach(order -> {
-                    try {
-                        com.jubensha.store.order.dto.RefundDTO refundDTO = new com.jubensha.store.order.dto.RefundDTO();
-                        refundDTO.setReason("场次取消：" + reason);
-                        orderService.refund(order.getId(), refundDTO, null);
-                    } catch (Exception e) {
-                        log.warn("场次取消退款失败 orderNo={} err={}", order.getOrderNo(), e.getMessage());
+                .stream().map(Order::getId).toList();
+        // 退款必须在场次状态提交后执行，否则退款异常会把当前事务标记为 rollback-only
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        paidOrderIds.forEach(id -> {
+                            try {
+                                com.jubensha.store.order.dto.RefundDTO dto =
+                                        new com.jubensha.store.order.dto.RefundDTO();
+                                dto.setReason("场次取消：" + reason);
+                                orderService.refund(id, dto, null);
+                            } catch (Exception e) {
+                                log.error("场次取消退款失败 orderId={}", id, e);
+                            }
+                        });
                     }
                 });
     }

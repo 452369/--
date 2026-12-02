@@ -9,6 +9,7 @@
 import io
 import os
 import re
+import shutil
 import subprocess
 import urllib.parse
 import urllib.request
@@ -20,18 +21,26 @@ UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COVERS_DIR = os.path.abspath(os.path.join(HERE, '..', '..', 'backend', 'uploads', 'covers'))
-MYSQL = r'C:\Program Files\MySQL\MySQL Server 5.7\bin\mysql.exe'
-DB = 'jubensha_store'
-DB_PWD = '452369'
+MYSQL = os.environ.get('MYSQL_CLIENT') or shutil.which('mysql') or 'mysql'
+DB_USER = os.environ.get('DB_USER', 'jubensha')
+DB = os.environ.get('DB_NAME', 'jubensha_store')
+
+
+def db_env():
+    pwd = os.environ.get('MYSQL_PWD')
+    if not pwd:
+        raise SystemExit('请设置环境变量 MYSQL_PWD（数据库口令）')
+    return {**os.environ, 'MYSQL_PWD': pwd}
 
 TARGET_W = 400
 QUALITY = 82
 
 
 def sql(query):
-    r = subprocess.run([MYSQL, '-uroot', f'-p{DB_PWD}', '--default-character-set=utf8mb4',
+    r = subprocess.run([MYSQL, f'-u{DB_USER}', '--default-character-set=utf8mb4',
                         DB, '-N', '-B', '-e', query],
-                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+                       env=db_env(), capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
     return r.stdout
 
 

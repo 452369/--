@@ -241,8 +241,11 @@ public class MemberServiceImpl implements MemberService {
 
         BalanceFlow flow = increase(member.getId(), rechargeAmount, giftAmount,
                 BalanceFlowType.RECHARGE, "RECHARGE", null, remark, operatorId);
-        member.setTotalRecharge(MoneyUtils.add(member.getTotalRecharge(), rechargeAmount));
-        memberMapper.updateById(member);
+        // 使用条件累加，避免旧实体 version 冲突导致累计充值额静默丢失
+        var rechargeUw = Wrappers.<Member>lambdaUpdate()
+                .setSql("total_recharge = COALESCE(total_recharge, 0) + {0}", rechargeAmount)
+                .eq(Member::getId, member.getId());
+        memberMapper.update(null, rechargeUw);
         if (giftPoints > 0) {
             changePoints(member.getId(), PointsFlowType.EARN, giftPoints, "RECHARGE", null,
                     "储值赠送积分", operatorId);
@@ -269,14 +272,18 @@ public class MemberServiceImpl implements MemberService {
     @Transactional(rollbackFor = Exception.class)
     public BalanceFlow increase(Long memberId, BigDecimal principal, BigDecimal gift, BalanceFlowType type,
                                 String bizType, Long bizId, String remark, Long operatorId) {
-        Member member = requireMember(memberId);
-        BigDecimal before = MoneyUtils.nullToZero(member.getBalance());
-        BigDecimal after = MoneyUtils.add(before, principal);
-        member.setBalance(after);
-        member.setGiftBalance(MoneyUtils.add(member.getGiftBalance(), gift));
-        memberMapper.updateById(member);
+        Member snapshot = requireMember(memberId);
+        BigDecimal before = MoneyUtils.nullToZero(snapshot.getBalance());
+        var uw = Wrappers.<Member>lambdaUpdate()
+                .setSql("balance = COALESCE(balance, 0) + {0}", principal)
+                .setSql("gift_balance = COALESCE(gift_balance, 0) + {0}", gift)
+                .eq(Member::getId, memberId);
+        if (memberMapper.update(null, uw) == 0) {
+            throw new BizException(ErrorCode.MEMBER_NOT_FOUND);
+        }
+        Member updated = requireMember(memberId);
         return writeBalanceFlow(memberId, type, MoneyUtils.scale(principal), MoneyUtils.scale(gift),
-                before, after, bizType, bizId, remark, operatorId);
+                before, MoneyUtils.nullToZero(updated.getBalance()), bizType, bizId, remark, operatorId);
     }
 
     /**
@@ -285,36 +292,45 @@ public class MemberServiceImpl implements MemberService {
     @Transactional(rollbackFor = Exception.class)
     public BalanceFlow decrease(Long memberId, BigDecimal amount, BalanceFlowType type,
                                 String bizType, Long bizId, String remark, Long operatorId) {
-        Member member = requireMember(memberId);
+        Member snapshot = requireMember(memberId);
         BigDecimal deduct = MoneyUtils.scale(amount);
-        BigDecimal gift = MoneyUtils.nullToZero(member.getGiftBalance());
-        BigDecimal principal = MoneyUtils.nullToZero(member.getBalance());
+        BigDecimal gift = MoneyUtils.nullToZero(snapshot.getGiftBalance());
+        BigDecimal principal = MoneyUtils.nullToZero(snapshot.getBalance());
         if (MoneyUtils.add(gift, principal).compareTo(deduct) < 0) {
             throw new BizException(ErrorCode.MEMBER_BALANCE_NOT_ENOUGH);
         }
         BigDecimal giftUsed = MoneyUtils.min(gift, deduct);
         BigDecimal principalUsed = MoneyUtils.subtract(deduct, giftUsed);
-        BigDecimal before = principal;
-        BigDecimal after = MoneyUtils.subtract(principal, principalUsed);
-        member.setGiftBalance(MoneyUtils.subtract(gift, giftUsed));
-        member.setBalance(after);
-        memberMapper.updateById(member);
+        var uw = Wrappers.<Member>lambdaUpdate()
+                .setSql("gift_balance = GREATEST(COALESCE(gift_balance, 0) - {0}, 0)", giftUsed)
+                .setSql("balance = COALESCE(balance, 0) - {0}", principalUsed)
+                .eq(Member::getId, memberId)
+                .apply("(COALESCE(balance, 0) + COALESCE(gift_balance, 0)) >= {0}", deduct);
+        if (memberMapper.update(null, uw) == 0) {
+            throw new BizException(ErrorCode.MEMBER_BALANCE_NOT_ENOUGH);
+        }
+        Member updated = requireMember(memberId);
         return writeBalanceFlow(memberId, type, principalUsed.negate(), giftUsed.negate(),
-                before, after, bizType, bizId, remark, operatorId);
+                principal, MoneyUtils.nullToZero(updated.getBalance()), bizType, bizId, remark, operatorId);
     }
 
     /** 积分变更（唯一入口） */
     @Transactional(rollbackFor = Exception.class)
     public PointsFlow changePoints(Long memberId, PointsFlowType type, int points,
                                    String bizType, Long bizId, String remark, Long operatorId) {
-        Member member = requireMember(memberId);
-        int before = member.getPoints() == null ? 0 : member.getPoints();
-        int after = before + points;
-        if (after < 0) {
+        Member snapshot = requireMember(memberId);
+        int before = snapshot.getPoints() == null ? 0 : snapshot.getPoints();
+        var uw = Wrappers.<Member>lambdaUpdate()
+                .setSql("points = COALESCE(points, 0) + {0}", points)
+                .eq(Member::getId, memberId);
+        if (points < 0) {
+            uw.ge(Member::getPoints, -points);
+        }
+        if (memberMapper.update(null, uw) == 0) {
             throw new BizException(ErrorCode.MEMBER_POINTS_NOT_ENOUGH);
         }
-        member.setPoints(after);
-        memberMapper.updateById(member);
+        Member updated = requireMember(memberId);
+        int after = updated.getPoints() == null ? 0 : updated.getPoints();
 
         PointsFlow flow = new PointsFlow();
         flow.setMemberId(memberId);

@@ -40,8 +40,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 
 /**
  * 认证服务：登录、注册、当前用户、退出、改密。
@@ -240,11 +243,14 @@ public class AuthServiceImpl implements AuthService {
         long remaining = jwtTokenProvider.getRemainingSeconds(token);
         if (remaining > 0) {
             try {
+                String digest = HexFormat.of().formatHex(
+                        MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
                 keyValueStore.set(
-                        SecurityConstants.TOKEN_BLACKLIST_PREFIX + Integer.toHexString(token.hashCode()),
+                        SecurityConstants.TOKEN_BLACKLIST_PREFIX + digest,
                         "1", Duration.ofSeconds(remaining));
             } catch (Exception e) {
-                log.warn("写入令牌黑名单失败: {}", e.getMessage());
+                // 撤销失败必须显式暴露，否则用户以为已登出但令牌仍可用
+                throw new IllegalStateException("令牌撤销失败，请重试", e);
             }
         }
     }

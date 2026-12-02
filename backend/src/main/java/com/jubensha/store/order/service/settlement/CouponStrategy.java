@@ -12,6 +12,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 优惠券策略。
@@ -133,9 +136,10 @@ public class CouponStrategy implements PromotionStrategy {
         if (candidates == null || candidates.isEmpty()) {
             return;
         }
-        for (int i = 0; i < candidates.size(); i++) {
-            MemberCoupon mc = candidates.get(i);
-            Coupon template = i < templates.size() ? templates.get(i) : null;
+        Map<Long, Coupon> templateMap = (templates == null ? List.<Coupon>of() : templates).stream()
+                .collect(Collectors.toMap(Coupon::getId, Function.identity(), (a, b) -> a));
+        for (MemberCoupon mc : candidates) {
+            Coupon template = templateMap.get(mc.getCouponId());
             var vo = new com.jubensha.store.marketing.vo.MemberCouponVO();
             vo.setId(mc.getId());
             vo.setCouponId(mc.getCouponId());

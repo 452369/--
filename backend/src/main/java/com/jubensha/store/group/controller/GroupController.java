@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
@@ -98,8 +99,9 @@ public class GroupController {
 
     @Operation(summary = "可用时段", description = "按剧本时长与已有拼局计算，公开接口")
     @GetMapping("/slots")
-    public Result<List<com.jubensha.store.group.vo.SlotVO>> slots(@RequestParam Long scriptId,
-                                                                  @RequestParam String date) {
-        return Result.success(groupService.slots(scriptId, LocalDate.parse(date)));
+    public Result<List<com.jubensha.store.group.vo.SlotVO>> slots(
+            @RequestParam Long scriptId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return Result.success(groupService.slots(scriptId, date));
     }
 }

@@ -16,15 +16,15 @@ services:
       - --default-time-zone=+08:00
       - --lower_case_table_names=0
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root123456}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       MYSQL_DATABASE: ${DB_NAME:-jubensha_store}
       TZ: Asia/Shanghai
     ports:
-      - "${DB_PORT:-3306}:3306"
+      - "127.0.0.1:${DB_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_PASSWORD:-root123456}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_PASSWORD:?DB_PASSWORD must be set}"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -35,15 +35,15 @@ services:
     image: redis:7-alpine
     container_name: jbs-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-redis123456}"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"]
     environment:
       TZ: Asia/Shanghai
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis123456}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -68,12 +68,14 @@ services:
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-jubensha_store}
       DB_USERNAME: root
-      DB_PASSWORD: ${DB_PASSWORD:-root123456}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis123456}
-      JWT_SECRET: ${JWT_SECRET:-jubensha-store-default-secret-key-please-override-in-production-2024}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:5174}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      PAY_CHANNEL: ${PAY_CHANNEL:?PAY_CHANNEL must be set}
+      PAY_CALLBACK_SECRET: ${PAY_CALLBACK_SECRET:?PAY_CALLBACK_SECRET must be set}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set}
       TZ: Asia/Shanghai
     ports:
       - "${SERVER_PORT:-8080}:8080"

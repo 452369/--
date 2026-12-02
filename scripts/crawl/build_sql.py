@@ -16,14 +16,22 @@ import argparse
 import io
 import json
 import os
+import shutil
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, 'out')
 SQL_FILE = os.path.join(OUT_DIR, 'import_scripts.sql')
-MYSQL = r'C:\Program Files\MySQL\MySQL Server 5.7\bin\mysql.exe'
-DB_PWD = '452369'
-DB = 'jubensha_store'
+MYSQL = os.environ.get('MYSQL_CLIENT') or shutil.which('mysql') or 'mysql'
+DB_USER = os.environ.get('DB_USER', 'jubensha')
+DB = os.environ.get('DB_NAME', 'jubensha_store')
+
+
+def db_env():
+    pwd = os.environ.get('MYSQL_PWD')
+    if not pwd:
+        raise SystemExit('请设置环境变量 MYSQL_PWD（数据库口令）')
+    return {**os.environ, 'MYSQL_PWD': pwd}
 
 
 def esc(v):
@@ -48,6 +56,7 @@ def build(rows):
     L = []
     L.append('-- 165club 采集数据导入（可重复执行）')
     L.append('SET NAMES utf8mb4;')
+    L.append('START TRANSACTION;')
     L.append('')
     L.append('-- 说明：source / source_url 两列需预先执行：')
     L.append("--   ALTER TABLE sc_script ADD COLUMN source VARCHAR(32) DEFAULT 'SEED';")
@@ -102,6 +111,7 @@ def build(rows):
             )
         )
     L.append(',\n'.join(vals) + ';')
+    L.append('COMMIT;')
     L.append('')
     L.append('-- 5) 校验')
     L.append("SELECT source, COUNT(*) AS cnt, SUM(cover IS NOT NULL) AS with_cover "
@@ -127,11 +137,13 @@ def main():
 
     if args.apply:
         print('执行中 ...')
-        r = subprocess.run(
-            [MYSQL, '-uroot', f'-p{DB_PWD}', '--default-character-set=utf8mb4', DB],
-            stdin=io.open(SQL_FILE, encoding='utf-8'),
-            capture_output=True, text=True, encoding='utf-8', errors='replace',
-        )
+        with io.open(SQL_FILE, encoding='utf-8') as f:
+            r = subprocess.run(
+                [MYSQL, f'-u{DB_USER}', '--default-character-set=utf8mb4', DB],
+                stdin=f,
+                env=db_env(),
+                capture_output=True, text=True, encoding='utf-8', errors='replace',
+            )
         print('STDOUT:', (r.stdout or '').strip()[:800])
         if r.returncode != 0:
             print('STDERR:', (r.stderr or '').strip()[:1500])

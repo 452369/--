@@ -276,11 +276,11 @@ public class StatisticsServiceImpl implements StatisticsService {
             vo.setRepeatRate(BigDecimal.ZERO);
             return vo;
         }
-        List<Member> members = memberMapper.selectList(Wrappers.<Member>lambdaQuery()
-                .in(Member::getUserId, consumeUserIds));
-        long repeat = members.stream()
-                .filter(m -> m.getTotalSessions() != null && m.getTotalSessions() > 1)
-                .count();
+        // 复购口径：统计周期内消费次数 >= 2 的会员，而不是全生命周期累计场次
+        Map<Long, Long> consumeCounts = orders.stream()
+                .filter(o -> o.getUserId() != null)
+                .collect(Collectors.groupingBy(Order::getUserId, Collectors.counting()));
+        long repeat = consumeCounts.values().stream().filter(c -> c >= 2).count();
         vo.setRepeatMembers((int) repeat);
         vo.setRepeatRate(BigDecimal.valueOf(repeat * 100.0 / consumeUserIds.size())
                 .setScale(2, RoundingMode.HALF_UP));

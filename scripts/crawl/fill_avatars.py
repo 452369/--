@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import shutil
 import time
 import urllib.parse
 import urllib.request
@@ -90,13 +91,16 @@ def fetch_all(ids):
         fname = f'hw-{aid}.jpg'
         dest = os.path.join(AVATAR_DIR, fname)
         if os.path.exists(dest) and os.path.getsize(dest) > 2048:
-            manifest.append({'file': fname, 'alt': alt, 'url': f'/api/v1/files/avatar/{fname}'})
+            with io.open(dest, 'rb') as f:
+                digest = hashlib.md5(f.read()).hexdigest()
+            manifest.append({'file': fname, 'alt': alt, 'url': f'/api/v1/files/avatar/{fname}',
+                             'md5': digest, 'kb': round(os.path.getsize(dest) / 1024)})
             ok += 1
             continue
         try:
             raw = http(f'{BASE}/link/common/file/getCroppingImg/{aid}', binary=True)
             digest = hashlib.md5(raw).hexdigest()
-            if any(m['md5'] == digest for m in manifest):
+            if any(m.get('md5') == digest for m in manifest):
                 dup += 1
                 continue
             im = square_crop(raw)
@@ -106,7 +110,8 @@ def fetch_all(ids):
             if len(data) < 2048:
                 fail += 1
                 continue
-            io.open(dest, 'wb').write(data)
+            with io.open(dest, 'wb') as f:
+                f.write(data)
             manifest.append({'file': fname, 'alt': alt, 'url': f'/api/v1/files/avatar/{fname}',
                              'md5': digest, 'kb': round(len(data) / 1024)})
             ok += 1
@@ -125,7 +130,12 @@ def fetch_all(ids):
 
 def apply_map():
     import subprocess
-    MYSQL = r'C:\Program Files\MySQL\MySQL Server 5.7\bin\mysql.exe'
+    MYSQL = os.environ.get('MYSQL_CLIENT') or shutil.which('mysql') or 'mysql'
+    DB_USER = os.environ.get('DB_USER', 'jubensha')
+    DB = os.environ.get('DB_NAME', 'jubensha_store')
+    pwd = os.environ.get('MYSQL_PWD')
+    if not pwd:
+        raise SystemExit('请设置环境变量 MYSQL_PWD（数据库口令）')
     if not os.path.exists(MAP_FILE):
         raise SystemExit(f'缺少分配表 {MAP_FILE}（username → 头像文件），先填好再 --apply')
     mapping = json.load(io.open(MAP_FILE, encoding='utf-8'))
@@ -133,11 +143,14 @@ def apply_map():
     for username, fname in mapping.items():
         if not re.fullmatch(r'[A-Za-z0-9._-]+\.(jpg|png|webp)', fname):
             raise SystemExit(f'非法文件名 {fname}')
-        lines.append(f"UPDATE sys_user SET avatar='/api/v1/files/avatar/{fname}' "
-                     f"WHERE username='{username}' AND deleted=0;")
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,64}', username):
+            raise SystemExit(f'非法用户名 {username}')
+        lines.append("UPDATE sys_user SET avatar='/api/v1/files/avatar/{}' "
+                     "WHERE username='{}' AND deleted=0;".format(fname, username))
     lines.append('COMMIT;')
-    r = subprocess.run([MYSQL, '-uroot', '-p452369', '--default-character-set=utf8mb4',
-                        'jubensha_store'], input='\n'.join(lines) + '\n',
+    r = subprocess.run([MYSQL, f'-u{DB_USER}', '--default-character-set=utf8mb4', DB],
+                       input='\n'.join(lines) + '\n',
+                       env={**os.environ, 'MYSQL_PWD': pwd},
                        capture_output=True, text=True, encoding='utf-8', errors='replace')
     print(r.stdout[-500:] if r.stdout else '')
     if r.returncode != 0:

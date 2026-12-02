@@ -41,7 +41,6 @@ public class SecurityConfig {
             "/api/v1/auth/login",
             "/api/v1/auth/register",
             "/api/v1/auth/captcha",
-            "/api/v1/orders/payment/callback",
             "/api/v1/system/enums",
             "/api/v1/member-levels",
             "/v3/api-docs/**",
@@ -50,6 +49,13 @@ public class SecurityConfig {
             "/actuator/health",
             "/actuator/info",
             "/error"
+    };
+
+    /** 支付回调：必须保持匿名可达，但由 PaymentGateway.verifySign 强制验签 */
+    private static final String[] PAYMENT_CALLBACK_PATHS = {
+            "/api/v1/orders/pay/callback",
+            // 兼容旧路径（历史文档/压测脚本仍在用）
+            "/api/v1/orders/payment/callback"
     };
 
     /** 公开的只读接口（GET） */
@@ -76,6 +82,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(registry -> registry
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, PAYMENT_CALLBACK_PATHS).permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_GET_PATHS).permitAll()
                         .anyRequest().authenticated())

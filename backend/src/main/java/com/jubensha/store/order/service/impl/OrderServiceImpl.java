@@ -49,6 +49,8 @@ import com.jubensha.store.order.mapper.OrderMapper;
 import com.jubensha.store.order.mapper.OrderPlayerMapper;
 import com.jubensha.store.order.mapper.PaymentRecordMapper;
 import com.jubensha.store.order.mapper.RefundRecordMapper;
+import com.jubensha.store.order.service.payment.MockPaymentGateway;
+import com.jubensha.store.order.service.payment.PaymentGateway;
 import com.jubensha.store.order.service.payment.PaymentGatewayFactory;
 import com.jubensha.store.order.service.settlement.SettlementContext;
 import com.jubensha.store.order.service.settlement.SettlementContextBuilder;
@@ -57,6 +59,7 @@ import com.jubensha.store.order.statemachine.OrderStateMachine;
 import com.jubensha.store.order.vo.OrderDetailVO;
 import com.jubensha.store.order.vo.OrderPlayerVO;
 import com.jubensha.store.order.vo.OrderVO;
+import com.jubensha.store.order.vo.PayResultVO;
 import com.jubensha.store.order.vo.PaymentVO;
 import com.jubensha.store.order.vo.RefundVO;
 import com.jubensha.store.order.vo.SettlementVO;
@@ -353,15 +356,23 @@ public class OrderServiceImpl implements OrderService {
     // ==================== 支付 ====================
 
     /**
-     * 支付订单。幂等：同一订单重复支付会被状态机拦截，返回 40003 而不是重复扣款。
+     * 发起支付。幂等：同一订单重复支付会被状态机拦截，返回 40003 而不是重复扣款。
+     *
+     * <p>余额支付无外部网关，同步扣款并直接结算；第三方渠道只做「预下单 + 落 PENDING 流水」，
+     * 订单仍停留在待支付，真正的成功以网关异步回调（{@link #handleCallback}）为准。</p>
      */
     @Transactional(rollbackFor = Exception.class)
-    public OrderDetailVO pay(Long orderId, PayDTO dto, Long userId) {
+    public PayResultVO pay(Long orderId, PayDTO dto, Long userId) {
         String lockKey = "jbs:lock:order:" + orderId;
         return distributedLock.executeWithLock(lockKey, 5, 20, () -> doPay(orderId, dto, userId));
     }
 
-    private OrderDetailVO doPay(Long orderId, PayDTO dto, Long userId) {
+    @Override
+    public String activePayChannel() {
+        return paymentGatewayFactory.activeChannel();
+    }
+
+    private PayResultVO doPay(Long orderId, PayDTO dto, Long userId) {
         Order order = require(orderId);
         if (!Objects.equals(order.getUserId(), userId)) {
             throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
@@ -374,14 +385,15 @@ public class OrderServiceImpl implements OrderService {
                     "订单当前状态为「" + order.getStatus().getLabel() + "」，无法支付");
         }
         if (order.getExpireAt() != null && order.getExpireAt().isBefore(LocalDateTime.now())) {
-            cancelInternal(order, "支付超时自动关闭", OrderEvent.TIMEOUT);
+            // 不在当前支付事务内取消：抛异常会回滚状态变更，交由超时定时任务统一关闭
             throw new BizException(ErrorCode.ORDER_EXPIRED);
         }
 
         PayChannel channel = parseChannel(dto.getPayType());
 
         // 支付前允许调整券与积分，重新结算
-        if (dto.getMemberCouponId() != null || dto.getPointsUsed() != null) {
+        boolean reSettled = dto.getMemberCouponId() != null || dto.getPointsUsed() != null;
+        if (reSettled) {
             SettlementContext context = contextBuilder.build(userId, order.getScriptId(), order.getPlayerCount(),
                     order.getUnitPrice(), dto.getMemberCouponId(), dto.getPointsUsed(), false);
             SettlementVO settlement = settlementEngine.settle(context);
@@ -399,8 +411,12 @@ public class OrderServiceImpl implements OrderService {
         }
 
         BigDecimal payAmount = MoneyUtils.scale(order.getPayAmount());
+        // 券/积分在支付时可能被改写：先落库，回调才能按同一金额与券做校验和核销
+        if (reSettled) {
+            orderMapper.updateById(order);
+        }
 
-        // 余额支付：先扣款再落流水，余额不足直接失败
+        // 余额支付：无外部网关，同步扣款并直接结算
         if (channel == PayChannel.BALANCE) {
             if (order.getMemberId() == null) {
                 Member member = memberService.findByUserId(userId);
@@ -411,118 +427,235 @@ public class OrderServiceImpl implements OrderService {
             }
             memberService.decrease(order.getMemberId(), payAmount, BalanceFlowType.CONSUME,
                     "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 消费扣款", userId);
+            PaymentRecord paid = savePaidPayment(order, payAmount);
+            onPaidSuccess(order, channel, payAmount);
+            return PayResultVO.paid(order, paid);
         }
 
-        String tradeNo = channel == PayChannel.BALANCE
-                ? null : paymentGatewayFactory.resolve(channel).prepay(order.getOrderNo(), payAmount);
-
-        PaymentRecord payment = new PaymentRecord();
-        payment.setPaymentNo(IdGenerator.next(IdGenerator.PAYMENT));
-        payment.setOrderId(order.getId());
-        payment.setOrderNo(order.getOrderNo());
-        payment.setChannel(channel);
-        payment.setAmount(payAmount);
-        payment.setStatus(PaymentStatus.SUCCESS);
-        payment.setIdempotentKey("PAY_" + order.getOrderNo() + "_" + System.currentTimeMillis());
-        payment.setThirdPartyNo(tradeNo);
-        payment.setCallbackAt(LocalDateTime.now());
-        paymentRecordMapper.insert(payment);
-
-        settlePaidOrder(order, channel);
-
-        // 核销券 + 扣减积分（幂等由 CouponService 内部保证）
-        if (order.getMemberCouponId() != null) {
-            couponService.use(order.getMemberCouponId(), order.getId(), userId);
+        // 第三方渠道：预下单 + 落 PENDING 流水，订单保持待支付，等回调再结算
+        PaymentGateway gateway = paymentGatewayFactory.resolve(channel);
+        PaymentRecord exists = findPayment(payKey(order));
+        if (exists != null && exists.getStatus() == PaymentStatus.SUCCESS) {
+            throw new BizException(ErrorCode.ORDER_ALREADY_PAID);
         }
-        if (order.getPointsUsed() != null && order.getPointsUsed() > 0) {
-            memberService.changePoints(order.getMemberId(), PointsFlowType.USE, -order.getPointsUsed(),
-                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 积分抵扣", userId);
-        }
-        // 消费赠送积分：实付 × 配置比例 × 等级倍率
-        int earned = calculateEarnedPoints(order);
-        if (earned > 0 && order.getMemberId() != null) {
-            memberService.changePoints(order.getMemberId(), PointsFlowType.EARN, earned,
-                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 消费赠送", userId);
-            order.setPointsEarned(earned);
-            orderMapper.updateById(order);
-        }
-        memberService.accumulateConsume(order.getMemberId(), payAmount);
-
-        // 场次座位数 + 营业额
-        if (order.getSessionId() != null) {
-            PlaySession session = playSessionMapper.selectById(order.getSessionId());
-            if (session != null) {
-                session.setSeatSold(Math.min((session.getSeatSold() == null ? 0 : session.getSeatSold())
-                        + order.getPlayerCount(), session.getSeatTotal()));
-                session.setRevenueAmount(MoneyUtils.add(session.getRevenueAmount(), payAmount));
-                playSessionMapper.updateById(session);
-            }
-        }
-
-        messageService.send(userId, MessageType.ORDER_PAID, "支付成功",
-                "订单 " + order.getOrderNo() + " 已支付 " + payAmount.toPlainString() + " 元，记得准时到场哦。",
-                order.getId());
-        eventPublisher.publishEvent(new OrderPaidEvent(order.getId(), order.getOrderNo(), userId,
-                order.getGroupId(), order.getScriptId(), order.getSessionId(), payAmount, order.getPlayerCount()));
-        log.info("订单支付成功 orderNo={} 金额={} 渠道={}", order.getOrderNo(), payAmount, channel);
-        return detail(order.getId(), userId, true);
+        // 同一订单重复发起：金额未变且已有交易号时复用，避免在网关重复下单
+        boolean reuse = exists != null && exists.getStatus() == PaymentStatus.PENDING
+                && exists.getThirdPartyNo() != null
+                && MoneyUtils.scale(exists.getAmount()).compareTo(payAmount) == 0;
+        String tradeNo = reuse ? exists.getThirdPartyNo() : gateway.prepay(order.getOrderNo(), payAmount);
+        PaymentRecord pending = savePendingPayment(order, channel, payAmount, tradeNo);
+        log.info("订单发起支付 orderNo={} 渠道={} 流水={} 金额={} 交易号={}",
+                order.getOrderNo(), channel, pending.getPaymentNo(), payAmount, tradeNo);
+        return PayResultVO.pending(order, pending);
     }
 
     /**
-     * 支付回调（幂等）。真实网关重复推送、网络重试都只会生效一次。
+     * 支付回调。真实网关重复推送、网络重试都只会生效一次。
+     *
+     * <p>幂等三层：接口层唯一索引 + 流水 PENDING→SUCCESS 条件更新 + 订单状态前置校验。</p>
      */
     @Transactional(rollbackFor = Exception.class)
     public void handleCallback(PaymentCallbackDTO dto) {
-        PaymentRecord exists = paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
-                .eq(PaymentRecord::getIdempotentKey, dto.getIdempotentKey()).last("limit 1"));
-        if (exists != null) {
-            log.info("[支付回调] 幂等命中，忽略重复回调 key={}", dto.getIdempotentKey());
+        applyCallback(dto);
+    }
+
+    /**
+     * 模拟支付确认：本地演示用。
+     *
+     * <p>不复制任何业务代码：生成合法签名后直接走 {@link #applyCallback}，与真实网关回调同一路径。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void mockConfirm(String paymentNo, Long userId) {
+        PaymentRecord payment = paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
+                .eq(PaymentRecord::getPaymentNo, paymentNo).last("limit 1"));
+        if (payment == null) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "支付流水不存在");
+        }
+        Order order = require(payment.getOrderId());
+        if (!Objects.equals(order.getUserId(), userId)) {
+            throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
+        }
+        if (payment.getStatus() == PaymentStatus.SUCCESS) {
             return;
         }
+        if (order.getStatus() != OrderStatus.PENDING_PAY) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                    "订单当前状态为「" + order.getStatus().getLabel() + "」，无需再次支付");
+        }
+        PaymentGateway gateway = paymentGatewayFactory.resolve(PayChannel.MOCK);
+        if (!(gateway instanceof MockPaymentGateway mockGateway)) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "当前非模拟支付环境，无法使用本地确认");
+        }
+        BigDecimal amount = MoneyUtils.scale(payment.getAmount());
+        PaymentCallbackDTO callback = new PaymentCallbackDTO();
+        callback.setOrderNo(order.getOrderNo());
+        callback.setIdempotentKey(payment.getIdempotentKey());
+        callback.setThirdPartyNo(payment.getThirdPartyNo());
+        callback.setAmount(amount);
+        callback.setChannel(PayChannel.MOCK.getCode());
+        callback.setStatus("SUCCESS");
+        callback.setSign(mockGateway.sign(order.getOrderNo(), amount, payment.getIdempotentKey()));
+        applyCallback(callback);
+    }
+
+    /**
+     * 回调核心：验签 → 幂等判定 → 流水 PENDING→SUCCESS → 订单结算。
+     */
+    private void applyCallback(PaymentCallbackDTO dto) {
         Order order = orderMapper.selectOne(Wrappers.<Order>lambdaQuery()
                 .eq(Order::getOrderNo, dto.getOrderNo()).last("limit 1"));
         if (order == null) {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND);
         }
+        BigDecimal amount = dto.getAmount() == null
+                ? MoneyUtils.scale(order.getPayAmount()) : MoneyUtils.scale(dto.getAmount());
+        PayChannel channel = dto.getChannel() == null ? PayChannel.MOCK : parseChannel(dto.getChannel());
+
+        // 1) 验签先行：失败直接抛错，本方法内此时尚未产生任何写入
+        if (!paymentGatewayFactory.resolve(channel)
+                .verifySign(order.getOrderNo(), amount, dto.getIdempotentKey(), dto.getSign())) {
+            throw new BizException(ErrorCode.ORDER_CALLBACK_SIGN_ERROR);
+        }
+        // 2) 回调金额必须与订单应付一致
+        if (amount.compareTo(MoneyUtils.scale(order.getPayAmount())) != 0) {
+            throw new BizException(ErrorCode.ORDER_PAY_AMOUNT_ERROR);
+        }
+        // 3) 幂等：已成功的流水直接返回，不做任何副作用
+        PaymentRecord payment = findPayment(dto.getIdempotentKey());
+        if (payment != null && payment.getStatus() == PaymentStatus.SUCCESS) {
+            log.info("[支付回调] 幂等命中，忽略重复回调 key={}", dto.getIdempotentKey());
+            return;
+        }
         if (order.getStatus() == OrderStatus.PAID || order.getStatus() == OrderStatus.COMPLETED) {
             log.info("[支付回调] 订单已支付，忽略 orderNo={}", dto.getOrderNo());
             return;
         }
-        BigDecimal amount = dto.getAmount() == null ? order.getPayAmount() : MoneyUtils.scale(dto.getAmount());
-        if (amount.compareTo(MoneyUtils.scale(order.getPayAmount())) != 0) {
-            throw new BizException(ErrorCode.ORDER_PAY_AMOUNT_ERROR);
+        // 4) 没有预创建流水时，退化为按订单最近一条 PENDING 流水兜底，再退化为补插
+        if (payment == null) {
+            payment = paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
+                    .eq(PaymentRecord::getOrderId, order.getId())
+                    .eq(PaymentRecord::getStatus, PaymentStatus.PENDING)
+                    .orderByDesc(PaymentRecord::getId).last("limit 1"));
         }
-        PayChannel channel = dto.getChannel() == null ? PayChannel.MOCK : parseChannel(dto.getChannel());
-        if (!paymentGatewayFactory.resolve(channel).verifySign(dto.getOrderNo(), amount, dto.getIdempotentKey(), dto.getSign())) {
-            throw new BizException(ErrorCode.ORDER_CALLBACK_SIGN_ERROR);
+        if (payment == null) {
+            payment = newPaymentRecord(order, channel, amount, payKey(order));
+            try {
+                paymentRecordMapper.insert(payment);
+            } catch (DuplicateKeyException e) {
+                log.info("[支付回调] 并发重复回调已拦截 key={}", dto.getIdempotentKey());
+                return;
+            }
         }
 
+        String callbackBody = com.jubensha.store.common.util.JsonUtils.toJson(dto);
+        if ("FAIL".equalsIgnoreCase(dto.getStatus())) {
+            paymentRecordMapper.update(null, Wrappers.<PaymentRecord>lambdaUpdate()
+                    .set(PaymentRecord::getStatus, PaymentStatus.FAIL)
+                    .set(PaymentRecord::getFailReason, "第三方返回支付失败")
+                    .set(PaymentRecord::getCallbackBody, callbackBody)
+                    .set(PaymentRecord::getCallbackAt, LocalDateTime.now())
+                    .eq(PaymentRecord::getId, payment.getId())
+                    .eq(PaymentRecord::getStatus, PaymentStatus.PENDING));
+            log.info("[支付回调] 支付失败 orderNo={} key={}", dto.getOrderNo(), dto.getIdempotentKey());
+            return;
+        }
+
+        // 5) 流水 PENDING → SUCCESS 条件更新：并发回调只有一次生效
+        String thirdPartyNo = dto.getThirdPartyNo() == null ? payment.getThirdPartyNo() : dto.getThirdPartyNo();
+        int affected = paymentRecordMapper.update(null, Wrappers.<PaymentRecord>lambdaUpdate()
+                .set(PaymentRecord::getStatus, PaymentStatus.SUCCESS)
+                .set(PaymentRecord::getChannel, channel)
+                .set(PaymentRecord::getAmount, amount)
+                .set(PaymentRecord::getThirdPartyNo, thirdPartyNo)
+                .set(PaymentRecord::getCallbackBody, callbackBody)
+                .set(PaymentRecord::getCallbackAt, LocalDateTime.now())
+                .eq(PaymentRecord::getId, payment.getId())
+                .in(PaymentRecord::getStatus, PaymentStatus.PENDING, PaymentStatus.FAIL));
+        if (affected == 0) {
+            log.info("[支付回调] 并发重复回调已拦截 key={}", dto.getIdempotentKey());
+            return;
+        }
+        if (order.getStatus() != OrderStatus.PENDING_PAY) {
+            // 订单已被超时/主动取消：钱已到账但不能结算，留痕待人工退款，避免网关无限重试
+            paymentRecordMapper.update(null, Wrappers.<PaymentRecord>lambdaUpdate()
+                    .set(PaymentRecord::getFailReason, "订单已关闭，需人工退款")
+                    .eq(PaymentRecord::getId, payment.getId()));
+            log.warn("[支付回调] 订单状态为 {}，已记录待人工退款 orderNo={}", order.getStatus(), order.getOrderNo());
+            return;
+        }
+        onPaidSuccess(order, channel, amount);
+    }
+
+    // ==================== 支付流水落库 ====================
+
+    /** 一单一条流水：由 od_payment_record.idempotent_key (uk_payment_idem) 保证 */
+    private String payKey(Order order) {
+        return "PAY_" + order.getOrderNo();
+    }
+
+    private PaymentRecord findPayment(String idempotentKey) {
+        if (idempotentKey == null) {
+            return null;
+        }
+        return paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
+                .eq(PaymentRecord::getIdempotentKey, idempotentKey).last("limit 1"));
+    }
+
+    private PaymentRecord newPaymentRecord(Order order, PayChannel channel, BigDecimal amount, String idempotentKey) {
         PaymentRecord payment = new PaymentRecord();
         payment.setPaymentNo(IdGenerator.next(IdGenerator.PAYMENT));
         payment.setOrderId(order.getId());
         payment.setOrderNo(order.getOrderNo());
         payment.setChannel(channel);
         payment.setAmount(amount);
-        payment.setStatus("FAIL".equalsIgnoreCase(dto.getStatus()) ? PaymentStatus.FAIL : PaymentStatus.SUCCESS);
-        payment.setIdempotentKey(dto.getIdempotentKey());
-        payment.setThirdPartyNo(dto.getThirdPartyNo());
-        payment.setCallbackBody(com.jubensha.store.common.util.JsonUtils.toJson(dto));
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setIdempotentKey(idempotentKey);
+        return payment;
+    }
+
+    /** 余额支付：流水直接落 SUCCESS（无外部回调） */
+    private PaymentRecord savePaidPayment(Order order, BigDecimal amount) {
+        String key = payKey(order);
+        PaymentRecord payment = findPayment(key);
+        boolean create = payment == null;
+        if (create) {
+            payment = newPaymentRecord(order, PayChannel.BALANCE, amount, key);
+        }
+        payment.setChannel(PayChannel.BALANCE);
+        payment.setAmount(amount);
+        payment.setStatus(PaymentStatus.SUCCESS);
+        payment.setThirdPartyNo(null);
         payment.setCallbackAt(LocalDateTime.now());
+        persistPayment(payment, create);
+        return payment;
+    }
+
+    /** 第三方渠道：流水落 PENDING，等回调推进到 SUCCESS（复用同一行，失败重试也覆盖它） */
+    private PaymentRecord savePendingPayment(Order order, PayChannel channel, BigDecimal amount, String tradeNo) {
+        String key = payKey(order);
+        PaymentRecord payment = findPayment(key);
+        boolean create = payment == null;
+        if (create) {
+            payment = newPaymentRecord(order, channel, amount, key);
+        }
+        payment.setChannel(channel);
+        payment.setAmount(amount);
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setThirdPartyNo(tradeNo);
+        persistPayment(payment, create);
+        return payment;
+    }
+
+    private void persistPayment(PaymentRecord payment, boolean create) {
         try {
-            paymentRecordMapper.insert(payment);
+            if (create) {
+                paymentRecordMapper.insert(payment);
+            } else {
+                paymentRecordMapper.updateById(payment);
+            }
         } catch (DuplicateKeyException e) {
-            log.info("[支付回调] 并发重复回调已拦截 key={}", dto.getIdempotentKey());
-            return;
+            throw new BizException(ErrorCode.DUPLICATE_REQUEST, "该订单支付流水已存在");
         }
-        if (payment.getStatus() == PaymentStatus.FAIL) {
-            return;
-        }
-        settlePaidOrder(order, channel);
-        if (order.getMemberCouponId() != null) {
-            couponService.use(order.getMemberCouponId(), order.getId(), order.getUserId());
-        }
-        eventPublisher.publishEvent(new OrderPaidEvent(order.getId(), order.getOrderNo(), order.getUserId(),
-                order.getGroupId(), order.getScriptId(), order.getSessionId(), amount, order.getPlayerCount()));
     }
 
     // ==================== 取消 / 退款 ====================
@@ -576,6 +709,7 @@ public class OrderServiceImpl implements OrderService {
         if (sessionStart != null && LocalDateTime.now().isAfter(sessionStart.minusHours(freeHours))) {
             fee = MoneyUtils.min(MoneyUtils.multiply(amount, feeRate), amount);
         }
+        BigDecimal actualRefund = MoneyUtils.subtract(amount, fee);
 
         PaymentRecord payment = paymentRecordMapper.selectOne(Wrappers.<PaymentRecord>lambdaQuery()
                 .eq(PaymentRecord::getOrderId, orderId)
@@ -586,7 +720,7 @@ public class OrderServiceImpl implements OrderService {
         record.setRefundNo(IdGenerator.next(IdGenerator.REFUND));
         record.setOrderId(orderId);
         record.setPaymentId(payment == null ? null : payment.getId());
-        record.setAmount(amount);
+        record.setAmount(actualRefund);
         record.setFee(fee);
         record.setReason(dto.getReason());
         record.setStatus(PaymentStatus.SUCCESS);
@@ -595,12 +729,12 @@ public class OrderServiceImpl implements OrderService {
         record.setRefundedAt(LocalDateTime.now());
         refundRecordMapper.insert(record);
 
-        // 余额支付原路退回本金
+        // 余额支付原路退回本金（扣除违约金）
         if (record.getChannel() == PayChannel.BALANCE && order.getMemberId() != null) {
-            memberService.increase(order.getMemberId(), amount, MoneyUtils.ZERO, BalanceFlowType.REFUND,
-                    "ORDER", orderId, "订单 " + order.getOrderNo() + " 退款", operatorId);
+            memberService.increase(order.getMemberId(), actualRefund, MoneyUtils.ZERO, BalanceFlowType.REFUND,
+                    "ORDER", orderId, "订单 " + order.getOrderNo() + " 退款（违约金 " + fee.toPlainString() + "）", operatorId);
         }
-        order.setRefundAmount(MoneyUtils.add(refunded, amount));
+        order.setRefundAmount(MoneyUtils.add(refunded, actualRefund));
         if (order.getRefundAmount().compareTo(paid) >= 0) {
             order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND));
         }
@@ -623,9 +757,9 @@ public class OrderServiceImpl implements OrderService {
             eventPublisher.publishEvent(new OrderCancelledEvent(orderId, order.getUserId(), order.getGroupId(), true));
         }
         messageService.send(order.getUserId(), MessageType.ORDER_REFUNDED, "退款已处理",
-                "订单 " + order.getOrderNo() + " 已退款 " + amount.toPlainString() + " 元"
+                "订单 " + order.getOrderNo() + " 已退款 " + actualRefund.toPlainString() + " 元"
                         + (fee.signum() > 0 ? "（扣除违约金 " + fee.toPlainString() + " 元）" : ""), orderId);
-        log.info("订单退款 orderNo={} 退款={} 违约金={}", order.getOrderNo(), amount, fee);
+        log.info("订单退款 orderNo={} 退款={} 违约金={}", order.getOrderNo(), actualRefund, fee);
         return toRefundVo(record);
     }
 
@@ -678,6 +812,51 @@ public class OrderServiceImpl implements OrderService {
         order.setPayType(channel);
         order.setPayTime(LocalDateTime.now());
         orderMapper.updateById(order);
+    }
+
+    /**
+     * 支付成功后的完整收尾，余额同步支付与第三方回调共用。
+     *
+     * <p>结算 → 券核销 → 积分抵扣/赠送 → 累计消费 → 场次座位与营业额 → 站内消息 → 支付事件。</p>
+     */
+    private void onPaidSuccess(Order order, PayChannel channel, BigDecimal payAmount) {
+        settlePaidOrder(order, channel);
+        Long userId = order.getUserId();
+
+        if (order.getMemberCouponId() != null) {
+            couponService.use(order.getMemberCouponId(), order.getId(), userId);
+        }
+        if (order.getMemberId() != null && order.getPointsUsed() != null && order.getPointsUsed() > 0) {
+            memberService.changePoints(order.getMemberId(), PointsFlowType.USE, -order.getPointsUsed(),
+                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 积分抵扣", userId);
+        }
+        // 消费赠送积分：实付 × 配置比例 × 等级倍率
+        int earned = calculateEarnedPoints(order);
+        if (earned > 0 && order.getMemberId() != null) {
+            memberService.changePoints(order.getMemberId(), PointsFlowType.EARN, earned,
+                    "ORDER", order.getId(), "订单 " + order.getOrderNo() + " 消费赠送", userId);
+            order.setPointsEarned(earned);
+            orderMapper.updateById(order);
+        }
+        memberService.accumulateConsume(order.getMemberId(), payAmount);
+
+        // 场次座位数 + 营业额
+        if (order.getSessionId() != null) {
+            PlaySession session = playSessionMapper.selectById(order.getSessionId());
+            if (session != null) {
+                session.setSeatSold(Math.min((session.getSeatSold() == null ? 0 : session.getSeatSold())
+                        + order.getPlayerCount(), session.getSeatTotal()));
+                session.setRevenueAmount(MoneyUtils.add(session.getRevenueAmount(), payAmount));
+                playSessionMapper.updateById(session);
+            }
+        }
+
+        messageService.send(userId, MessageType.ORDER_PAID, "支付成功",
+                "订单 " + order.getOrderNo() + " 已支付 " + payAmount.toPlainString() + " 元，记得准时到场哦。",
+                order.getId());
+        eventPublisher.publishEvent(new OrderPaidEvent(order.getId(), order.getOrderNo(), userId,
+                order.getGroupId(), order.getScriptId(), order.getSessionId(), payAmount, order.getPlayerCount()));
+        log.info("订单支付成功 orderNo={} 金额={} 渠道={}", order.getOrderNo(), payAmount, channel);
     }
 
     private int calculateEarnedPoints(Order order) {

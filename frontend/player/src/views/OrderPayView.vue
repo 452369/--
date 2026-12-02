@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { couponApi } from '@/api'
+import { couponApi, get, post } from '@/api'
 import type { MemberCouponVO } from '@/api/types'
 import { useMemberStore } from '@/stores/member'
 import { useOrderStore } from '@/stores/order'
@@ -25,6 +25,20 @@ const payType = ref('BALANCE')
 /** 积分兑换比例：多少积分抵 1 元（默认 100） */
 const pointsPerYuan = ref(100)
 const submitting = ref(false)
+/** 当前激活的支付网关渠道（mock / wechat），决定支付方式列表 */
+const payChannel = ref('MOCK')
+
+/** 发起支付的返回结构（后端 PayResultVO） */
+interface PayResultVO {
+  orderId?: number
+  orderNo?: string
+  orderStatus?: string
+  paymentNo?: string
+  channel?: string
+  amount?: number | string
+  payStatus?: string
+  payParams?: Record<string, string>
+}
 
 const order = computed(() => orderStore.detail)
 const breakdown = computed(() => orderStore.breakdown)
@@ -40,17 +54,27 @@ const pointsDeductPreview = computed(() => (pointsUsed.value / pointsPerYuan.val
 
 const balanceEnough = computed(() => memberStore.totalBalance >= breakdown.value.payAmount)
 
-const payMethods = computed(() => [
-  {
-    value: 'BALANCE',
-    label: '会员余额',
-    tip: '余额 ' + formatMoney(memberStore.totalBalance),
-    icon: 'balance-o',
-    disabled: !balanceEnough.value,
-  },
-  { value: 'WECHAT', label: '微信支付', tip: '模拟支付，立即到账', icon: 'wechat', disabled: false },
-  { value: 'ALIPAY', label: '支付宝', tip: '模拟支付，立即到账', icon: 'alipay', disabled: false },
-])
+const payMethods = computed(() => {
+  const list = [
+    {
+      value: 'BALANCE',
+      label: '会员余额',
+      tip: '余额 ' + formatMoney(memberStore.totalBalance),
+      icon: 'balance-o',
+      disabled: !balanceEnough.value,
+    },
+  ]
+  // 渠道由后端 activeChannel() 决定：mock 环境下只有模拟网关，发 WECHAT/ALIPAY 会被拒绝
+  if (payChannel.value === 'MOCK') {
+    list.push({ value: 'MOCK', label: '微信 / 支付宝', tip: '本地模拟网关，确认后立即到账', icon: 'wechat', disabled: false })
+  } else {
+    list.push(
+      { value: 'WECHAT', label: '微信支付', tip: '跳转微信完成付款', icon: 'wechat', disabled: false },
+      { value: 'ALIPAY', label: '支付宝', tip: '跳转支付宝完成付款', icon: 'alipay', disabled: false },
+    )
+  }
+  return list
+})
 
 /** 试算 */
 async function runPreview(): Promise<void> {
@@ -74,12 +98,25 @@ async function runPreview(): Promise<void> {
   }
 }
 
+async function loadChannel(): Promise<void> {
+  try {
+    const data = await get<{ channel?: string }>('/orders/pay/channel', undefined, { silent: true })
+    payChannel.value = (data?.channel || 'MOCK').toUpperCase()
+    if (payChannel.value === 'MOCK' && payType.value === 'BALANCE' && !balanceEnough.value) {
+      payType.value = 'MOCK'
+    }
+  } catch {
+    payChannel.value = 'MOCK'
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = false
   try {
     const detail = await orderStore.fetchDetail(orderId.value)
     await memberStore.fetchInfo().catch(() => undefined)
+    await loadChannel()
     const available = asList<MemberCouponVO>(await couponApi.available({ scriptId: detail.scriptId, orderId: detail.id }).catch(() => []))
     coupons.value = available
     // 默认选中可省最多的券
@@ -115,19 +152,41 @@ async function onSubmit(): Promise<void> {
   submitting.value = true
   toastLoading('支付中...')
   try {
-    await orderStore.pay(orderId.value, {
+    // 1) 发起支付：余额同步成功；第三方渠道只拿到 payParams，订单仍待支付
+    const result = (await orderStore.pay(orderId.value, {
       payType: payType.value,
       memberCouponId: selectedCouponId.value,
       pointsUsed: pointsUsed.value,
-    })
+    })) as unknown as PayResultVO
+
+    if (result?.payStatus === 'SUCCESS') {
+      await finishPay()
+      return
+    }
+
+    // 2) 本地 mock 闭环：模拟网关确认后走与真实回调完全一致的逻辑
+    if (payChannel.value === 'MOCK' && result?.paymentNo) {
+      await post<void>('/orders/pay/mock-confirm', undefined, { params: { paymentNo: result.paymentNo } })
+      await orderStore.fetchDetail(orderId.value).catch(() => undefined)
+      await finishPay()
+      return
+    }
+
+    // 3) 真实渠道：跳转由 payParams 驱动（当前未接入商户号，正常不会走到这里）
     hideToast()
-    toastSuccess('支付成功，祝开局愉快')
-    await router.replace({ name: 'order-detail', params: { id: orderId.value } })
+    await orderStore.fetchDetail(orderId.value).catch(() => undefined)
+    toast('支付已发起，请按渠道提示完成付款')
   } catch {
     hideToast()
   } finally {
     submitting.value = false
   }
+}
+
+async function finishPay(): Promise<void> {
+  hideToast()
+  toastSuccess('支付成功，祝开局愉快')
+  await router.replace({ name: 'order-detail', params: { id: orderId.value } })
 }
 
 onMounted(() => {

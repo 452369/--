@@ -17,6 +17,9 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 
 /**
  * JWT 认证过滤器。
@@ -60,12 +63,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private boolean isBlacklisted(String token) {
         try {
-            String digest = Integer.toHexString(token.hashCode());
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            String digest = HexFormat.of().formatHex(hash);
             return keyValueStore.hasKey(SecurityConstants.TOKEN_BLACKLIST_PREFIX + digest);
         } catch (Exception e) {
-            // 键值存储不可用时不应阻断鉴权，退化为"未黑名单"
-            log.warn("令牌黑名单校验失败: {}", e.getMessage());
-            return false;
+            // 撤销状态不可用时必须拒绝令牌，避免已登出令牌继续生效
+            log.error("令牌黑名单校验失败，拒绝该令牌", e);
+            throw new org.springframework.security.authentication.AuthenticationServiceException(
+                    "令牌撤销状态不可用", e);
         }
     }
 }

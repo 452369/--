@@ -1,6 +1,9 @@
 spring:
   flyway:
     clean-disabled: true
+    # 生产只执行建表迁移，绝不执行 V2 演示种子数据（含默认弱口令账号）
+    target: 1
+    ignore-migration-patterns: "*:future"
 
 mybatis-plus:
   configuration:
@@ -16,6 +19,10 @@ jwt:
 app:
   cors:
     allowed-origins: ${CORS_ORIGINS}
+  pay:
+    # 生产禁止 mock 支付，必须显式声明真实网关
+    channel: ${PAY_CHANNEL}
+    callback-secret: ${PAY_CALLBACK_SECRET}
 
 # 接口文档不对公网暴露
 springdoc:

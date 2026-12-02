@@ -22,11 +22,11 @@ export function setupRouterGuard(router: Router): void {
 
     // 2) 已登录：补齐用户信息（含 roles/permissions）
     if (logged) {
-      if (!userStore.profile) {
+      if (!userStore.authLoaded) {
         try {
           await userStore.fetchMe()
         } catch {
-          /* 401 已由 axios 统一处理，这里不阻塞导航 */
+          /* 拉取失败时 authLoaded 仍为 false，权限校验会 fail-closed */
         }
       }
       // 3) 权限校验

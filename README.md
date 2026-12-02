@@ -147,7 +147,7 @@ mvn spring-boot:run            # 或 mvn clean package -DskipTests 后 java -jar
 Windows 用户可用 PowerShell 设置环境变量：
 
 ```powershell
-$env:DB_HOST="localhost"; $env:DB_PASSWORD="root123456"; $env:REDIS_PASSWORD="redis123456"
+$env:DB_HOST="localhost"; $env:DB_PASSWORD="你的数据库口令"; $env:REDIS_PASSWORD="你的Redis口令"
 cd backend; mvn spring-boot:run
 ```
 
@@ -182,12 +182,14 @@ cd frontend/admin  && pnpm install && pnpm dev
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | localhost / 3306 / jubensha_store | MySQL 连接 |
-| `DB_USERNAME` / `DB_PASSWORD` | root / root123456 | 数据库账号 |
-| `REDIS_HOST` / `REDIS_PASSWORD` | localhost / redis123456 | Redis 连接 |
+| `DB_USERNAME` / `DB_PASSWORD` | root / **必填，无默认值** | 数据库账号；本地 `dev`/`local` 档保留开发默认值 |
+| `REDIS_HOST` / `REDIS_PASSWORD` | localhost / **必填，无默认值** | Redis 连接；本地 `dev`/`local` 档可为空 |
 | `REDIS_ENABLED` | true | `false` 时改用 JVM 内存实现，本地无需安装 Redis（`local` 档已默认关闭） |
-| `JWT_SECRET` | 内置默认值 | **长度必须 ≥ 32 字节，生产必须替换** |
+| `JWT_SECRET` | **必填，无默认值** | **长度必须 ≥ 32 字节；本地档提供 dev-only 值，生产必须替换** |
 | `JWT_EXPIRE_SECONDS` | 86400 | 令牌有效期（秒） |
-| `CORS_ORIGINS` | localhost:5173,5174 | 允许的前端来源 |
+| `CORS_ORIGINS` | **必填，无默认值** | 允许的前端来源（生产 compose 强制注入） |
+| `PAY_CHANNEL` | **必填，无默认值（prod）** | 生产禁止 `mock`，本地默认 `mock` |
+| `PAY_CALLBACK_SECRET` | **必填，无默认值（prod）** | 支付回调 HMAC-SHA256 验签密钥 |
 | `SERVER_PORT` | 8080 | 后端端口 |
 
 业务规则**不写在配置文件里**，而是落在 `sys_config` 表中，可在管理端「系统设置 → 参数配置」热更新（60 秒缓存，保存即失效）：

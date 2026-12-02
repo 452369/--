@@ -56,9 +56,9 @@
           </a-button>
         </a-form>
 
-        <a-alert class="login__tip" type="info" show-icon>
+        <a-alert v-if="isDemo" class="login__tip" type="info" show-icon>
           <template #message>
-            演示账号：admin / manager / staff01，初始密码 <b>123456</b>
+            本地演示账号：admin / manager / staff01，初始密码 <b>123456</b>
           </template>
         </a-alert>
       </div>
@@ -82,10 +82,11 @@ const userStore = useUserStore()
 const formRef = ref<any>(null)
 const loading = ref(false)
 const year = new Date().getFullYear()
+const isDemo = import.meta.env.DEV
 
 const form = reactive({
-  username: 'admin',
-  password: '123456'
+  username: isDemo ? 'admin' : '',
+  password: isDemo ? '123456' : ''
 })
 
 const rules = {

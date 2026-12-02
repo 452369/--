@@ -49,19 +49,24 @@ export function usePagedTable(options: PagedTableOptions) {
     return params
   }
 
+  let seq = 0
+
   async function load(): Promise<void> {
+    const mySeq = ++seq
     loading.value = true
     errorMsg.value = ''
     try {
       const res = await options.fetcher(cleanParams())
+      if (mySeq !== seq) return
       rows.value = res?.records ?? []
       total.value = res?.total ?? 0
     } catch (e) {
+      if (mySeq !== seq) return
       rows.value = []
       total.value = 0
       errorMsg.value = (e as Error).message || '数据加载失败，请稍后重试'
     } finally {
-      loading.value = false
+      if (mySeq === seq) loading.value = false
     }
   }
 

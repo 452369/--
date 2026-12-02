@@ -3,6 +3,16 @@ spring:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:jubensha_store}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:root123456}
+  data:
+    redis:
+      password: ${REDIS_PASSWORD:}
+
+# 本地开发专用默认值，生产必须通过环境变量覆盖
+jwt:
+  secret: ${JWT_SECRET:dev-only-secret-key-change-me-please-use-32bytes-minimum}
+app:
+  pay:
+    callback-secret: ${PAY_CALLBACK_SECRET:dev-only-callback-secret-change-me}
 
 logging:
   level:

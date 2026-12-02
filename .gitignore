@@ -1,0 +1,36 @@
+# ===== 构建产物 =====
+backend/target/
+frontend/player/dist/
+frontend/admin/dist/
+node_modules/
+dist/
+
+# ===== 日志 =====
+*.log
+*.log.gz
+backend/logs/
+
+# ===== IDE =====
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# ===== 工作区缓存 =====
+.workbuddy/
+
+# ===== 系统 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 本地环境（保留 .env.example 作为模板）=====
+.env
+.env.local
+
+# ===== 压测产物与数据备份（可重新生成）=====
+scripts/load/results/
+scripts/load/*.bak
+scripts/backup/loadtest-*.sql
+scripts/backup/loadtest-*.sql.gz
+scripts/backup/order-baseline-*.sql

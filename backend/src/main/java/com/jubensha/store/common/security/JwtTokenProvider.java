@@ -23,37 +23,21 @@ import java.util.Date;
 @RequiredArgsConstructor
 public class JwtTokenProvider {
 
-    /** 代码内置的默认密钥：生产环境绝不允许使用 */
-    static final String DEFAULT_SECRET = "jubensha-store-default-secret-key-please-override-in-production-2024";
-
     private final JwtProperties jwtProperties;
-    private final org.springframework.core.env.Environment environment;
 
     private SecretKey secretKey;
 
     @PostConstruct
     public void init() {
-        byte[] bytes = jwtProperties.getSecret().getBytes(StandardCharsets.UTF_8);
+        String secret = jwtProperties.getSecret();
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("jwt.secret 未配置：请通过环境变量 JWT_SECRET 注入");
+        }
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) {
             throw new IllegalStateException("jwt.secret 长度必须不少于 32 字节，请通过环境变量 JWT_SECRET 配置");
         }
-        if (DEFAULT_SECRET.equals(jwtProperties.getSecret()) && isProdProfile()) {
-            throw new IllegalStateException(
-                    "生产环境(prod)禁止使用内置默认 JWT 密钥：请通过环境变量 JWT_SECRET 注入 64 字节以上随机密钥后重启");
-        }
-        if (DEFAULT_SECRET.equals(jwtProperties.getSecret())) {
-            log.warn("当前使用内置默认 JWT 密钥，仅限本地开发！生产部署必须通过环境变量 JWT_SECRET 覆盖");
-        }
         this.secretKey = Keys.hmacShaKeyFor(bytes);
-    }
-
-    private boolean isProdProfile() {
-        for (String profile : environment.getActiveProfiles()) {
-            if ("prod".equalsIgnoreCase(profile)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** 生成访问令牌 */

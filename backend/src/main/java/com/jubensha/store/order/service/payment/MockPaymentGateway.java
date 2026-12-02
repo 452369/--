@@ -1,10 +1,15 @@
 package com.jubensha.store.order.service.payment;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.UUID;
 
 /**
@@ -14,6 +19,9 @@ import java.util.UUID;
 @Component
 @ConditionalOnProperty(name = "app.pay.channel", havingValue = "mock", matchIfMissing = true)
 public class MockPaymentGateway implements PaymentGateway {
+
+    @Value("${app.pay.callback-secret}")
+    private String callbackSecret;
 
     @Override
     public String channel() {
@@ -29,7 +37,29 @@ public class MockPaymentGateway implements PaymentGateway {
 
     @Override
     public boolean verifySign(String orderNo, BigDecimal amount, String idempotentKey, String sign) {
-        // 模拟网关不校验签名；真实实现应使用 HMAC-SHA256 校验
-        return true;
+        if (sign == null || sign.isBlank()) {
+            return false;
+        }
+        try {
+            return sign(orderNo, amount, idempotentKey).equalsIgnoreCase(sign);
+        } catch (Exception e) {
+            log.error("[模拟支付] 回调验签失败", e);
+            return false;
+        }
+    }
+
+    /**
+     * 生成回调签名（payload = orderNo|amount|idempotentKey，HmacSHA256）。
+     * <p>本地模拟确认接口用它代替真实网关的签名服务，保证验签逻辑只有一份实现。</p>
+     */
+    public String sign(String orderNo, BigDecimal amount, String idempotentKey) {
+        try {
+            String payload = orderNo + "|" + amount.toPlainString() + "|" + idempotentKey;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(callbackSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("模拟支付签名生成失败", e);
+        }
     }
 }

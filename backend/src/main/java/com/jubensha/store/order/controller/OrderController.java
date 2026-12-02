@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 /**
  * 订单与支付接口。
  */
@@ -58,16 +60,37 @@ public class OrderController {
         return Result.success(orderService.detail(id, loginUser.getUserId(), admin));
     }
 
-    @Operation(summary = "支付订单", description = """
-            幂等：@Idempotent + Redis 锁 + 订单状态机三层防护。
-            支持 BALANCE(储值余额)/WECHAT/ALIPAY/CASH/MOCK；余额支付不足返回 60002。
+    @Operation(summary = "发起支付", description = """
+            幂等：@Idempotent + 分布式锁 + 订单状态机三层防护。
+            余额支付(BALANCE)同步扣款并直接结算；第三方渠道返回 payParams，订单保持待支付，
+            由 POST /orders/pay/callback 异步回调推进为已支付。余额不足返回 60002。
             """)
     @PostMapping("/{id}/pay")
     @Idempotent(prefix = "order-pay")
-    public Result<com.jubensha.store.order.vo.OrderDetailVO> pay(@PathVariable Long id,
-                                                                 @Valid @RequestBody com.jubensha.store.order.dto.PayDTO dto,
-                                                                 @CurrentUser LoginUser loginUser) {
-        return Result.success("支付成功", orderService.pay(id, dto, loginUser.getUserId()));
+    public Result<com.jubensha.store.order.vo.PayResultVO> pay(@PathVariable Long id,
+                                                               @Valid @RequestBody com.jubensha.store.order.dto.PayDTO dto,
+                                                               @CurrentUser LoginUser loginUser) {
+        com.jubensha.store.order.vo.PayResultVO result = orderService.pay(id, dto, loginUser.getUserId());
+        boolean pending = com.jubensha.store.order.enums.PaymentStatus.PENDING.getCode()
+                .equals(result.getPayStatus());
+        return Result.success(pending ? "请完成支付" : "支付成功", result);
+    }
+
+    @Operation(summary = "支付渠道", description = "返回当前激活的支付网关（mock/wechat），前端据此渲染支付方式")
+    @GetMapping("/pay/channel")
+    public Result<Map<String, String>> payChannel() {
+        return Result.success(Map.of("channel", orderService.activePayChannel()));
+    }
+
+    @Operation(summary = "模拟支付确认", description = """
+            仅 app.pay.channel=mock 可用：内部用 MockPaymentGateway 生成合法签名，
+            再复用支付回调逻辑，本地演示流程与真实网关完全一致。
+            """)
+    @PostMapping("/pay/mock-confirm")
+    public Result<Void> mockConfirm(@RequestParam("paymentNo") String paymentNo,
+                                    @CurrentUser LoginUser loginUser) {
+        orderService.mockConfirm(paymentNo, loginUser.getUserId());
+        return Result.success();
     }
 
     @Operation(summary = "取消订单", description = "仅待支付状态可取消；自动回退优惠券")
@@ -90,8 +113,11 @@ public class OrderController {
         return Result.success("退款成功", orderService.refund(id, dto, loginUser.getUserId()));
     }
 
-    @Operation(summary = "支付回调", description = "模拟第三方回调；idempotent_key 唯一索引保证重复推送只生效一次；无需鉴权")
-    @PostMapping("/payment/callback")
+    @Operation(summary = "支付回调", description = """
+            第三方网关异步回调；验签失败直接拒绝且不改状态，idempotent_key 唯一索引 + 流水
+            PENDING→SUCCESS 条件更新保证重复推送只生效一次；匿名可达（安全基线由验签保证）。
+            """)
+    @PostMapping({"/pay/callback", "/payment/callback"})
     public Result<Void> callback(@Valid @RequestBody com.jubensha.store.order.dto.PaymentCallbackDTO dto) {
         orderService.handleCallback(dto);
         return Result.success();

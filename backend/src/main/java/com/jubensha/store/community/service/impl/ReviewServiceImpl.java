@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,13 +83,22 @@ public class ReviewServiceImpl implements ReviewService {
         Page<Review> page = reviewMapper.selectPage(query.toPage(Review.class, "id"), wrapper);
         List<Review> records = page.getRecords();
         if (records.isEmpty()) {
-            return PageResult.of(page, review -> toVo(review, currentUserId, null, null, null));
+            return PageResult.of(page, review -> toVo(review, currentUserId, null, null, null, Set.of()));
+        }
+        final Set<Long> likedIds;
+        if (currentUserId == null) {
+            likedIds = Set.of();
+        } else {
+            likedIds = reviewLikeMapper.selectList(Wrappers.<ReviewLike>lambdaQuery()
+                            .eq(ReviewLike::getUserId, currentUserId)
+                            .in(ReviewLike::getReviewId, records.stream().map(Review::getId).toList()))
+                    .stream().map(ReviewLike::getReviewId).collect(Collectors.toSet());
         }
         Map<Long, Script> scripts = scriptMapper.selectBatchIds(records.stream()
                         .map(Review::getScriptId).filter(Objects::nonNull).distinct().toList()).stream()
                 .collect(Collectors.toMap(Script::getId, Function.identity(), (a, b) -> a));
         Map<Long, DmProfile> dms = records.stream().map(Review::getDmId).filter(Objects::nonNull).distinct().toList()
-                .isEmpty() ? Map.of()
+                .isEmpty() ? Collections.emptyMap()
                 : dmProfileMapper.selectBatchIds(records.stream().map(Review::getDmId)
                         .filter(Objects::nonNull).distinct().toList()).stream()
                 .collect(Collectors.toMap(DmProfile::getId, Function.identity(), (a, b) -> a));
@@ -96,7 +106,7 @@ public class ReviewServiceImpl implements ReviewService {
                         .map(Review::getUserId).filter(Objects::nonNull).distinct().toList()).stream()
                 .collect(Collectors.toMap(SysUser::getId, Function.identity(), (a, b) -> a));
         return PageResult.of(page, review -> toVo(review, currentUserId,
-                scripts.get(review.getScriptId()), dms.get(review.getDmId()), users.get(review.getUserId())));
+                scripts.get(review.getScriptId()), dms.get(review.getDmId()), users.get(review.getUserId()), likedIds));
     }
 
     /** 发布评价：校验订单归属与完成状态，然后回写剧本评分与 DM 评分 */
@@ -141,7 +151,7 @@ public class ReviewServiceImpl implements ReviewService {
         }
         return toVo(review, userId, scriptMapper.selectById(order.getScriptId()),
                 review.getDmId() == null ? null : dmProfileMapper.selectById(review.getDmId()),
-                sysUserMapper.selectById(userId));
+                sysUserMapper.selectById(userId), Set.of());
     }
 
     private Long resolveDmId(Long sessionId) {
@@ -265,7 +275,8 @@ public class ReviewServiceImpl implements ReviewService {
         dmService.refreshRating(dmId, avg, reviews.size(), goodRate);
     }
 
-    private ReviewVO toVo(Review review, Long currentUserId, Script script, DmProfile dm, SysUser user) {
+    private ReviewVO toVo(Review review, Long currentUserId, Script script, DmProfile dm, SysUser user,
+                          Set<Long> likedIds) {
         ReviewVO vo = new ReviewVO();
         vo.setId(review.getId());
         vo.setOrderId(review.getOrderId());
@@ -283,9 +294,7 @@ public class ReviewServiceImpl implements ReviewService {
         vo.setStatusLabel(review.getStatus() == null ? null : review.getStatus().getLabel());
         vo.setCreatedAt(review.getCreatedAt());
         if (currentUserId != null) {
-            vo.setLiked(reviewLikeMapper.selectCount(Wrappers.<ReviewLike>lambdaQuery()
-                    .eq(ReviewLike::getReviewId, review.getId())
-                    .eq(ReviewLike::getUserId, currentUserId)) > 0);
+            vo.setLiked(likedIds != null && likedIds.contains(review.getId()));
         }
         vo.setScriptName(script == null ? null : script.getName());
         vo.setScriptCover(script == null ? null : script.getCover());

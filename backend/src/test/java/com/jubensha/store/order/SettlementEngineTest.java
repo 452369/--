@@ -231,6 +231,41 @@ class SettlementEngineTest {
     }
 
     @Test
+    @DisplayName("候选模板按 couponId 配对，不依赖 selectBatchIds 返回顺序")
+    void candidateCouponTemplatesMatchedById() {
+        SettlementContext ctx = context(6, new BigDecimal("168.00"));
+        ctx.setMember(member(0));
+
+        MemberCoupon mc10 = memberCoupon(101L, MemberCouponStatus.UNUSED, LocalDateTime.now().plusDays(10));
+        mc10.setCouponId(10L);
+        MemberCoupon mc20 = memberCoupon(102L, MemberCouponStatus.UNUSED, LocalDateTime.now().plusDays(10));
+        mc20.setCouponId(20L);
+
+        Coupon coupon10 = coupon(CouponType.FULL_REDUCE, "10.00", "0.00", "1.00", 1,
+                CouponScopeType.ALL, null);
+        coupon10.setId(10L);
+        coupon10.setName("十元券");
+        Coupon coupon20 = coupon(CouponType.FULL_REDUCE, "20.00", "0.00", "1.00", 1,
+                CouponScopeType.ALL, null);
+        coupon20.setId(20L);
+        coupon20.setName("二十元券");
+
+        ctx.setCandidateCoupons(List.of(mc10, mc20));
+        // 故意倒序返回模板，模拟 SELECT ... IN (...) 的无序结果
+        ctx.setCandidateCouponTemplates(List.of(coupon20, coupon10));
+
+        engine().settle(ctx);
+
+        assertThat(ctx.getAvailableCoupons()).hasSize(2);
+        assertThat(ctx.getAvailableCoupons())
+                .filteredOn(vo -> vo.getCouponId() == 10L)
+                .singleElement().extracting("name").isEqualTo("十元券");
+        assertThat(ctx.getAvailableCoupons())
+                .filteredOn(vo -> vo.getCouponId() == 20L)
+                .singleElement().extracting("name").isEqualTo("二十元券");
+    }
+
+    @Test
     @DisplayName("结算明细可解释：包含原价、折扣、券、积分四条记录")
     void settlementItemsExplainable() {
         SettlementContext ctx = context(6, new BigDecimal("168.00"));

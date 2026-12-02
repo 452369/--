@@ -14,6 +14,7 @@ export const useUserStore = defineStore('user', () => {
   const profile = ref<UserInfoVO | null>(getCachedProfile<UserInfoVO>())
   const roles = ref<string[]>([])
   const permissions = ref<string[]>([])
+  const authLoaded = ref(false)
   const loading = ref(false)
 
   const isLogin = computed(() => Boolean(token.value))
@@ -26,8 +27,8 @@ export const useUserStore = defineStore('user', () => {
     if (!code) return true
     const list = Array.isArray(code) ? code : [code]
     if (list.length === 0) return true
-    // 权限未知（未拉取成功）时不拦截，避免误伤
-    if (permissions.value.length === 0) return true
+    // 权限未加载完成时 fail-closed
+    if (!authLoaded.value) return false
     if (permissions.value.includes('*:*:*')) return true
     return list.some((item) => permissions.value.includes(item))
   }
@@ -37,7 +38,7 @@ export const useUserStore = defineStore('user', () => {
     if (!code) return true
     const list = Array.isArray(code) ? code : [code]
     if (list.length === 0) return true
-    if (roles.value.length === 0) return true
+    if (!authLoaded.value) return false
     return list.some((item) => roles.value.includes(item))
   }
 
@@ -50,6 +51,7 @@ export const useUserStore = defineStore('user', () => {
     setCachedProfile(info)
     roles.value = vo?.roles ?? info?.roles ?? []
     permissions.value = vo?.permissions ?? info?.permissions ?? []
+    authLoaded.value = (vo?.roles ?? info?.roles) != null
   }
 
   /** 清空登录态 */
@@ -58,6 +60,7 @@ export const useUserStore = defineStore('user', () => {
     profile.value = null
     roles.value = []
     permissions.value = []
+    authLoaded.value = false
     clearToken()
     setCachedProfile(null)
   }
@@ -94,8 +97,10 @@ export const useUserStore = defineStore('user', () => {
     const info = await authApi.me()
     profile.value = info
     setCachedProfile(info)
-    if (info?.roles?.length) roles.value = info.roles
-    if (info?.permissions?.length) permissions.value = info.permissions
+    // 无条件覆盖，后端返回空数组表示权限已被撤销
+    roles.value = info?.roles ?? []
+    permissions.value = info?.permissions ?? []
+    authLoaded.value = true
     return info
   }
 
@@ -128,6 +133,7 @@ export const useUserStore = defineStore('user', () => {
     profile,
     roles,
     permissions,
+    authLoaded,
     loading,
     isLogin,
     nickname,
