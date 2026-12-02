@@ -14,9 +14,9 @@ const router = useRouter()
 const tabs = [
   { key: 'ALL', label: '全部' },
   { key: 'PENDING_PAY', label: '待支付' },
-  { key: 'PAID', label: '已支付' },
+  { key: 'PAID', label: '待使用' },
   { key: 'COMPLETED', label: '已完成' },
-  { key: 'CANCELLED', label: '已取消' },
+  { key: 'AFTER_SALE', label: '退款/售后' },
 ] as const
 
 const activeTab = ref<string>(String(route.query.status ?? 'ALL'))
@@ -26,7 +26,11 @@ const paging = usePagedList<OrderVO>((params) => orderApi.page(params as unknown
   pageSize: 10,
   params: () => {
     const extra: Record<string, unknown> = { mine: true }
-    if (activeTab.value !== 'ALL') extra.status = activeTab.value
+    if (activeTab.value === 'AFTER_SALE') {
+      extra.afterSale = true
+    } else if (activeTab.value !== 'ALL') {
+      extra.status = activeTab.value
+    }
     return extra
   },
 })

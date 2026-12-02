@@ -27,6 +27,8 @@ public class OrderQueryDTO extends PageQuery implements Serializable {
     private Long userId;
     /** 只看我的订单 */
     private Boolean mine;
+    /** 退款/售后：已退款，或存在退款金额（含部分退款） */
+    private Boolean afterSale;
     private LocalDate startDate;
     private LocalDate endDate;
 }

@@ -359,6 +359,8 @@ export interface OrderQuery extends PageQuery {
   status?: string
   mine?: boolean | number
   orderNo?: string
+  /** 退款/售后：已退款或发生过部分退款 */
+  afterSale?: boolean
 }
 
 export interface PayParams {

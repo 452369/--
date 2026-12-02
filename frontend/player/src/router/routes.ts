@@ -85,6 +85,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: '拼局详情', public: true },
   },
   {
+    path: '/me/reviews',
+    name: 'my-reviews',
+    component: () => import('@/views/MyReviewsView.vue'),
+    meta: { title: '我的评价' },
+  },
+  {
     path: '/orders',
     name: 'orders',
     component: () => import('@/views/OrderListView.vue'),
