@@ -1,13 +1,13 @@
-<!-- 我的：仿美团个人中心（头像/会员卡/订单四宫格/快捷入口/钱包） -->
+<!-- 我的：仿美团个人中心（身份区 / 会员卡 / 订单宫格 / 功能宫格 / 钱包） -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { authApi } from '@/api'
+import { authApi, orderApi } from '@/api'
 import UserAvatar from '@/components/UserAvatar.vue'
 import AvatarPicker from '@/components/AvatarPicker.vue'
 import { useMemberStore } from '@/stores/member'
 import { useUserStore } from '@/stores/user'
-import { formatMoney, maskPhone } from '@/utils/format'
+import { formatMoney, maskPhone, toNum } from '@/utils/format'
 import { confirm, toastError, toastSuccess } from '@/utils/toast'
 
 const router = useRouter()
@@ -17,6 +17,8 @@ const memberStore = useMemberStore()
 const showPassword = ref(false)
 const pwdSubmitting = ref(false)
 const pwd = ref({ oldPassword: '', newPassword: '', confirm: '' })
+/** 待支付订单数：订单宫格角标 */
+const pendingCount = ref(0)
 
 /* ---------------- 头像与资料 ---------------- */
 const showAvatar = ref(false)
@@ -97,6 +99,42 @@ async function onSaveProfile(): Promise<void> {
 const profile = computed(() => userStore.profile)
 const levelName = computed(() => memberStore.currentLevel?.name || memberStore.info?.levelName || '普通会员')
 const balanceText = computed(() => formatMoney(memberStore.totalBalance))
+const consumeText = computed(() => formatMoney(toNum(memberStore.info?.totalConsume)))
+
+/** 当前等级权益：折扣 + 积分倍率 */
+const privileges = computed(() => {
+  const level = memberStore.currentLevel
+  const list: string[] = []
+  if (level?.discountRate) {
+    const rate = Number(level.discountRate)
+    const discount = rate > 1 ? rate / 10 : rate * 10
+    list.push(`${Number(discount.toFixed(1))} 折`)
+  }
+  if (level?.pointsRate) list.push(`积分 ${Number(level.pointsRate)}×`)
+  return list
+})
+
+/** 下一等级与升级进度（按累计消费） */
+const nextLevel = computed(() => {
+  const current = memberStore.currentLevel
+  if (!current) return null
+  const higher = memberStore.levels
+    .filter((item) => Number(item.levelOrder ?? 0) > Number(current.levelOrder ?? 0))
+    .sort((a, b) => Number(a.levelOrder ?? 0) - Number(b.levelOrder ?? 0))
+  return higher[0] ?? null
+})
+
+const upgradeGap = computed(() => {
+  const target = toNum(nextLevel.value?.upgradeAmount)
+  if (!target) return 0
+  return Math.max(0, target - toNum(memberStore.info?.totalConsume))
+})
+
+const upgradePercent = computed(() => {
+  const target = toNum(nextLevel.value?.upgradeAmount)
+  if (!target) return 100
+  return Math.min(100, Math.round((toNum(memberStore.info?.totalConsume) / target) * 100))
+})
 
 /** 订单四宫格：全部 / 待支付 / 待使用 / 退款售后 */
 const orderEntries = [
@@ -106,12 +144,12 @@ const orderEntries = [
   { label: '退款/售后', icon: 'after-sale', status: 'AFTER_SALE' }
 ] as const
 
-/** 快捷入口 */
+/** 功能宫格 */
 const entries = computed(() => [
-  { label: '我的拼局', icon: 'friends-o', name: 'groups', tip: '我参与的拼局' },
-  { label: '我的评价', icon: 'chat-o', name: 'my-reviews', tip: '写过的剧评' },
-  { label: '我的券包', icon: 'coupon-o', name: 'member-coupons', tip: `${memberStore.couponTotal || 0} 张可用` },
-  { label: '会员中心', icon: 'diamond-o', name: 'member', tip: levelName.value }
+  { label: '我的拼局', icon: 'friends-o', name: 'groups', badge: 0 },
+  { label: '我的评价', icon: 'chat-o', name: 'my-reviews', badge: 0 },
+  { label: '我的券包', icon: 'coupon-o', name: 'member-coupons', badge: memberStore.couponTotal || 0 },
+  { label: '会员中心', icon: 'diamond-o', name: 'member', badge: 0 }
 ])
 
 function goOrders(status: string): void {
@@ -129,6 +167,8 @@ async function load(): Promise<void> {
   await memberStore.fetchLevels().catch(() => [])
   // 券包数量用于资产概览展示，只取 1 条记录拿 total 即可
   await memberStore.fetchCoupons('UNUSED', 1, 1).catch(() => [])
+  const pending = await orderApi.page({ page: 1, size: 1, mine: true, status: 'PENDING_PAY' }).catch(() => null)
+  pendingCount.value = Number(pending?.total ?? 0)
 }
 
 async function onLogout(): Promise<void> {
@@ -169,112 +209,141 @@ onMounted(() => {
 
 <template>
   <div class="profile page page--tabbar">
-    <!-- 头部：头像（点击进我的评价）+ 昵称 + 设置 -->
+    <!-- 身份区 -->
     <header class="pf-head">
       <div class="glow-orb pf-head__orb" />
       <button class="pf-avatar" type="button" aria-label="查看我的评价" @click="goReviews">
-        <UserAvatar :name="userStore.nickname" :seed="profile?.id" :src="profile?.avatar" :size="58" />
-        <span class="pf-avatar__ring" />
+        <UserAvatar :name="userStore.nickname" :seed="profile?.id" :src="profile?.avatar" :size="56" />
       </button>
 
       <div class="pf-id">
-        <div class="pf-id__row">
-          <p class="pf-id__name serif ellipsis">{{ userStore.nickname }}</p>
-          <span class="pf-id__level">{{ levelName }}</span>
-        </div>
-        <p class="pf-id__phone num">{{ maskPhone(profile?.phone) }}</p>
-        <p class="pf-id__sign ellipsis">{{ profile?.signature || '这个人很神秘，还没有留下签名' }}</p>
+        <p class="pf-id__name serif ellipsis">{{ userStore.nickname }}</p>
+        <p class="pf-id__meta ellipsis">
+          <span class="num">{{ maskPhone(profile?.phone) }}</span>
+          <span class="pf-id__dot">·</span>
+          <span>{{ profile?.signature || '还没有留下签名' }}</span>
+        </p>
       </div>
 
-      <button class="pf-setting" type="button" aria-label="更多操作" @click="showActions = true">
-        <van-icon name="setting-o" size="18" />
+      <button class="pf-setting" type="button" aria-label="设置" @click="showActions = true">
+        <van-icon name="setting-o" size="17" />
       </button>
     </header>
 
     <div class="pf-body">
       <!-- 会员卡 -->
       <button class="pf-vip" type="button" @click="router.push({ name: 'member' })">
-        <div class="pf-vip__main">
-          <p class="pf-vip__title">
+        <div class="pf-vip__top">
+          <p class="pf-vip__level">
             <van-icon name="diamond-o" size="14" />
             {{ levelName }}
           </p>
-          <p class="pf-vip__desc num">余额 {{ balanceText }} · 积分 {{ memberStore.info?.points ?? 0 }}</p>
+          <span class="pf-vip__go">
+            查看权益
+            <van-icon name="arrow" size="11" />
+          </span>
         </div>
-        <span class="pf-vip__go">
-          会员中心
-          <van-icon name="arrow" size="12" />
-        </span>
+
+        <p class="pf-vip__line">
+          <span class="num">累计消费 {{ consumeText }}</span>
+          <template v-for="item in privileges" :key="item">
+            <span class="pf-vip__sep">·</span>
+            <span>{{ item }}</span>
+          </template>
+        </p>
+
+        <div class="pf-vip__progress">
+          <span class="pf-vip__bar"><i :style="{ width: upgradePercent + '%' }" /></span>
+          <span class="pf-vip__hint num">
+            <template v-if="nextLevel">再消费 {{ formatMoney(upgradeGap) }} 升级 {{ nextLevel.name }}</template>
+            <template v-else>已是最高等级</template>
+          </span>
+        </div>
       </button>
 
-      <!-- 订单四宫格 -->
+      <!-- 我的订单 -->
       <section class="card pf-orders">
-        <header class="pf-orders__head">
+        <header class="pf-head-row">
           <span class="pf-title">我的订单</span>
           <button class="pf-more" type="button" @click="goOrders('ALL')">
             全部订单
-            <van-icon name="arrow" size="12" />
+            <van-icon name="arrow" size="11" />
           </button>
         </header>
         <div class="pf-grid">
           <button
             v-for="item in orderEntries"
             :key="item.status"
-            class="pf-grid__item"
+            class="pf-cell"
             type="button"
             @click="goOrders(item.status)"
           >
-            <span class="pf-grid__icon"><van-icon :name="item.icon" size="22" /></span>
-            <span class="pf-grid__label">{{ item.label }}</span>
+            <span class="pf-cell__icon">
+              <van-icon :name="item.icon" size="21" />
+              <i v-if="item.status === 'PENDING_PAY' && pendingCount > 0" class="pf-cell__badge">
+                {{ pendingCount }}
+              </i>
+            </span>
+            <span class="pf-cell__label">{{ item.label }}</span>
           </button>
         </div>
       </section>
 
-      <!-- 快捷入口 -->
-      <section class="card pf-quick">
-        <button
-          v-for="item in entries"
-          :key="item.name"
-          class="pf-grid__item"
-          type="button"
-          @click="router.push({ name: item.name })"
-        >
-          <span class="pf-grid__icon"><van-icon :name="item.icon" size="22" /></span>
-          <span class="pf-grid__label">{{ item.label }}</span>
-          <span class="pf-grid__tip ellipsis">{{ item.tip }}</span>
-        </button>
+      <!-- 功能宫格 -->
+      <section class="card pf-tools">
+        <div class="pf-grid">
+          <button
+            v-for="item in entries"
+            :key="item.name"
+            class="pf-cell"
+            type="button"
+            @click="router.push({ name: item.name })"
+          >
+            <span class="pf-cell__icon">
+              <van-icon :name="item.icon" size="21" />
+              <i v-if="item.badge > 0" class="pf-cell__badge">{{ item.badge }}</i>
+            </span>
+            <span class="pf-cell__label">{{ item.label }}</span>
+          </button>
+        </div>
       </section>
 
       <!-- 钱包 -->
       <section class="card pf-wallet">
-        <header class="pf-orders__head">
+        <header class="pf-head-row">
           <span class="pf-title">钱包</span>
           <button class="pf-more" type="button" @click="router.push({ name: 'member-balance' })">
             明细
-            <van-icon name="arrow" size="12" />
+            <van-icon name="arrow" size="11" />
           </button>
         </header>
         <div class="pf-grid">
-          <button class="pf-grid__item" type="button" @click="router.push({ name: 'member-balance' })">
-            <span class="pf-grid__num num">{{ balanceText }}</span>
-            <span class="pf-grid__label">余额</span>
+          <button class="pf-stat" type="button" @click="router.push({ name: 'member-balance' })">
+            <span class="pf-stat__num num">{{ balanceText }}</span>
+            <span class="pf-stat__label">余额</span>
           </button>
-          <button class="pf-grid__item" type="button" @click="router.push({ name: 'member-points' })">
-            <span class="pf-grid__num num">{{ memberStore.info?.points ?? 0 }}</span>
-            <span class="pf-grid__label">积分</span>
+          <button class="pf-stat" type="button" @click="router.push({ name: 'member-points' })">
+            <span class="pf-stat__num num">{{ memberStore.info?.points ?? 0 }}</span>
+            <span class="pf-stat__label">积分</span>
           </button>
-          <button class="pf-grid__item" type="button" @click="router.push({ name: 'member-coupons' })">
-            <span class="pf-grid__num num">{{ memberStore.couponTotal || 0 }}</span>
-            <span class="pf-grid__label">券包</span>
+          <button class="pf-stat" type="button" @click="router.push({ name: 'member-coupons' })">
+            <span class="pf-stat__num num">{{ memberStore.couponTotal || 0 }}</span>
+            <span class="pf-stat__label">券包</span>
           </button>
-          <button class="pf-grid__item" type="button" @click="router.push({ name: 'member' })">
-            <span class="pf-grid__num num">{{ memberStore.info?.totalSessions ?? 0 }}</span>
-            <span class="pf-grid__label">场次</span>
+          <button class="pf-stat" type="button" @click="router.push({ name: 'member' })">
+            <span class="pf-stat__num num">{{ memberStore.info?.totalSessions ?? 0 }}</span>
+            <span class="pf-stat__label">场次</span>
           </button>
         </div>
       </section>
 
-      <van-button class="pf-logout" block round plain @click="onLogout">退出登录</van-button>
+      <button class="pf-logout" type="button" @click="onLogout">退出登录</button>
+
+      <footer class="pf-foot">
+        <button class="pf-foot__link" type="button" @click="router.push({ name: 'messages' })">联系客服</button>
+        <span class="pf-foot__dot">·</span>
+        <span class="num">v1.0.0</span>
+      </footer>
     </div>
 
     <!-- 更多操作 -->
@@ -358,13 +427,13 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* ---------- 头部 ---------- */
+/* ---------- 身份区 ---------- */
 .pf-head {
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: calc(var(--safe-top) + var(--sp-5)) var(--page-x) var(--sp-4);
+  padding: calc(var(--safe-top) + var(--sp-4)) var(--page-x) var(--sp-4);
   background: var(--g-hero);
   border-bottom-left-radius: var(--r-xl);
   border-bottom-right-radius: var(--r-xl);
@@ -373,77 +442,57 @@ onMounted(() => {
 }
 
 .pf-head__orb {
-  top: -70px;
-  right: -50px;
+  top: -80px;
+  right: -60px;
+  width: 180px;
+  height: 180px;
 }
 
 .pf-avatar {
-  position: relative;
   flex: none;
   padding: 0;
   border: 0;
   background: none;
   border-radius: 50%;
   line-height: 0;
-}
-
-.pf-avatar__ring {
-  position: absolute;
-  inset: -3px;
-  border-radius: 50%;
-  border: 1.5px solid var(--c-brand-soft-2);
-  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--c-brand-soft-2);
 }
 
 .pf-id {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.pf-id__row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
 }
 
 .pf-id__name {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: var(--fw-bold);
-  max-width: 58%;
+  letter-spacing: 0.3px;
+  line-height: 1.3;
 }
 
-.pf-id__level {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 9px;
-  font-size: 10px;
-  color: var(--c-gold);
-  background: var(--c-gold-soft);
-  border: 1px solid rgba(232, 185, 87, 0.3);
-}
-
-.pf-id__phone {
-  font-size: var(--fs-xs);
+.pf-id__meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
   color: var(--c-text-tertiary);
 }
 
-.pf-id__sign {
-  font-size: 11px;
-  color: var(--c-text-secondary);
+.pf-id__dot {
+  opacity: 0.6;
 }
 
 .pf-setting {
   flex: none;
-  width: 34px;
-  height: 34px;
+  align-self: flex-start;
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
   border-radius: 50%;
   border: 1px solid var(--c-border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--c-text-secondary);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--c-text-tertiary);
   display: grid;
   place-items: center;
 }
@@ -453,30 +502,35 @@ onMounted(() => {
   padding: var(--sp-3) var(--page-x) 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: 10px;
 }
 
 /* 会员卡 */
 .pf-vip {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid rgba(232, 185, 87, 0.28);
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px var(--sp-4) 13px;
+  border: 1px solid rgba(232, 185, 87, 0.26);
   border-radius: var(--r-lg);
-  background: linear-gradient(120deg, rgba(232, 185, 87, 0.16), rgba(168, 85, 247, 0.12));
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(217, 70, 239, 0.18), transparent 58%),
+    linear-gradient(120deg, rgba(232, 185, 87, 0.2), rgba(120, 80, 200, 0.12));
   color: inherit;
   font-family: inherit;
   text-align: left;
+  overflow: hidden;
 }
 
-.pf-vip__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.pf-vip__title {
+.pf-vip__top {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pf-vip__level {
+  display: inline-flex;
   align-items: center;
   gap: 5px;
   font-size: var(--fs-sm);
@@ -484,31 +538,61 @@ onMounted(() => {
   color: var(--c-gold);
 }
 
-.pf-vip__desc {
-  margin-top: 4px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-secondary);
-}
-
 .pf-vip__go {
-  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   font-size: 11px;
   color: var(--c-gold);
+  opacity: 0.85;
 }
 
-/* 卡片标题 */
-.pf-orders {
-  padding: var(--sp-3) var(--sp-4) var(--sp-2);
+.pf-vip__line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
 }
 
-.pf-orders__head {
+.pf-vip__sep {
+  opacity: 0.4;
+}
+
+.pf-vip__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pf-vip__bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.pf-vip__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--c-gold), #f7d98a);
+}
+
+.pf-vip__hint {
+  flex: none;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* ---------- 卡片通用 ---------- */
+.pf-head-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--sp-3);
+  margin-bottom: 10px;
 }
 
 .pf-title {
@@ -528,104 +612,127 @@ onMounted(() => {
   font-size: 11px;
 }
 
-/* 四宫格 */
+.pf-orders,
+.pf-tools,
+.pf-wallet {
+  padding: 13px var(--sp-4) 10px;
+}
+
 .pf-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--sp-2);
+  gap: var(--sp-1);
 }
 
-.pf-grid__item {
+/* 宫格单元 */
+.pf-cell {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: var(--sp-2) 0;
+  gap: 5px;
+  padding: 4px 0 2px;
   border: 0;
   background: none;
   color: inherit;
   font-family: inherit;
 }
 
-.pf-grid__icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
+.pf-cell__icon {
+  position: relative;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   color: var(--c-brand);
-  background: var(--c-brand-soft);
 }
 
-.pf-grid__label {
+.pf-cell__badge {
+  position: absolute;
+  top: -3px;
+  right: -7px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--c-accent);
+  color: #fff;
+  font-size: 9px;
+  font-style: normal;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--c-bg-elevated);
+}
+
+.pf-cell__label {
   font-size: 11px;
   color: var(--c-text-secondary);
+  line-height: 1.2;
 }
 
-.pf-grid__num {
-  font-size: 17px;
-  font-weight: var(--fw-bold);
-  color: var(--c-text-primary);
-  line-height: 40px;
-}
-
-.pf-grid__tip {
-  display: none;
-}
-
-/* 快捷入口：一行一项带说明 */
-.pf-quick {
-  padding: var(--sp-1) var(--sp-4);
+/* 钱包数字 */
+.pf-stat {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
 }
 
-.pf-quick .pf-grid__item {
-  flex-direction: row;
-  justify-content: flex-start;
-  gap: var(--sp-3);
-  padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--c-border-subtle);
-}
-
-.pf-quick .pf-grid__item:last-child {
-  border-bottom: 0;
-}
-
-.pf-quick .pf-grid__icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
-  flex: none;
-}
-
-.pf-quick .pf-grid__label {
-  font-size: var(--fs-sm);
+.pf-stat__num {
+  font-size: 17px;
+  font-weight: var(--fw-semibold);
   color: var(--c-text-primary);
+  line-height: 1.4;
 }
 
-.pf-quick .pf-grid__tip {
-  display: block;
-  margin-left: auto;
-  max-width: 45%;
+.pf-stat__label {
   font-size: 11px;
   color: var(--c-text-tertiary);
 }
 
-/* 钱包 */
-.pf-wallet {
-  padding: var(--sp-3) var(--sp-4) var(--sp-2);
+/* 底部收尾 */
+.pf-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 2px 0 calc(var(--sp-4) + var(--safe-bottom));
+  font-size: 10px;
+  color: var(--c-text-tertiary);
+  opacity: 0.7;
 }
 
-.pf-wallet .pf-grid__item {
-  gap: 2px;
+.pf-foot__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
 }
 
+.pf-foot__dot {
+  opacity: 0.5;
+}
+
+/* 退出：降级为文字按钮 */
 .pf-logout {
-  margin: var(--sp-2) 0 var(--sp-4);
+  align-self: center;
+  margin: 4px 0 var(--sp-4);
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  color: var(--c-text-tertiary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
 }
 
-/* ---------- 弹层（沿用原有） ---------- */
+/* ---------- 弹层 ---------- */
 .edit,
 .pwd {
   padding: var(--sp-5) var(--page-x) calc(var(--sp-5) + var(--safe-bottom));
