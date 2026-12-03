@@ -252,29 +252,32 @@ onMounted(() => {
           </div>
         </div>
 
-        <div v-if="isWaiting" class="group-detail__progress">
-          <div class="group-detail__progress-head">
-            <span>已报名 <b class="num">{{ current }}</b> / {{ need }} 人 · 已付 <b class="num">{{ paid }}</b> 人</span>
-            <span class="num">{{ paidPercent }}%</span>
-          </div>
-          <div class="group-detail__bar" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
-            <span class="group-detail__bar-inner" :style="{ width: paidPercent + '%' }" />
-          </div>
-          <p class="group-detail__remain">
-            {{ remaining > 0 ? '还差 ' + remaining + ' 人成团' : '人数已满，等待全员支付后锁局' }}
-          </p>
-        </div>
-
-        <div class="group-detail__countdown">
-          <CountDown v-if="isWaiting" :target="detail.deadlineAt" prefix="距报名截止" boxed />
-          <span v-else-if="['DISSOLVED', 'CANCELLED'].includes(String(detail.status))" class="text-secondary">
-            {{ closedText }} · 报名通道已关闭
-          </span>
-          <span v-else class="text-secondary">开团时间 {{ formatDateTime(detail.startTime) }}</span>
-        </div>
       </header>
 
       <div class="group-detail__body">
+        <!-- 报名进度 + 倒计时：紧贴在头部下方，避免被海报遮罩盖住 -->
+        <section class="card group-detail__status-card">
+          <div v-if="isWaiting" class="group-detail__progress">
+            <div class="group-detail__progress-head">
+              <span>已报名 <b class="num">{{ current }}</b> / {{ need }} 人 · 已付 <b class="num">{{ paid }}</b> 人</span>
+              <span class="num">{{ paidPercent }}%</span>
+            </div>
+            <div class="group-detail__bar" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
+              <span class="group-detail__bar-inner" :style="{ width: paidPercent + '%' }" />
+            </div>
+            <p class="group-detail__remain">
+              {{ remaining > 0 ? '还差 ' + remaining + ' 人成团' : '人数已满，等待全员支付后锁局' }}
+            </p>
+          </div>
+          <div class="group-detail__countdown">
+            <CountDown v-if="isWaiting" :target="detail.deadlineAt" prefix="距报名截止" boxed />
+            <span v-else-if="['DISSOLVED', 'CANCELLED'].includes(String(detail.status))" class="text-secondary">
+              {{ closedText }} · 报名通道已关闭
+            </span>
+            <span v-else class="text-secondary">开团时间 {{ formatDateTime(detail.startTime) }}</span>
+          </div>
+        </section>
+
         <!-- 成员头像墙 -->
         <section class="card">
           <SectionTitle title="已报名玩家" :subtitle="current + '/' + need" :arrow="false" />
@@ -506,14 +509,16 @@ onMounted(() => {
   color: var(--c-text-tertiary);
 }
 
+.group-detail__status-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
 .group-detail__progress {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-lg);
-  background: var(--c-w-a05);
-  border: 1px solid var(--c-border);
 }
 
 .group-detail__progress-head {
