@@ -227,7 +227,7 @@ export const useStatisticsStore = defineStore('statistics', {
     async fetchAll(params?: StatQuery) {
       const tasks = [
         this.fetchOverview(params),
-        this.fetchTrend({ ...params, metric: params?.metric ?? 'revenue' }),
+        this.fetchTrend({ ...params, metric: params?.metric ?? 'REVENUE' }),
         this.fetchOccupancy(params),
         this.fetchDmRanking(params),
         this.fetchHotScripts(params),

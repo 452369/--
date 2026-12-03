@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jubensha.store.common.enums.ErrorCode;
 import com.jubensha.store.common.exception.BizException;
 import com.jubensha.store.common.result.PageResult;
+import com.jubensha.store.common.security.SecurityUtils;
 import com.jubensha.store.common.util.JsonUtils;
 import com.jubensha.store.dm.dto.DmQueryDTO;
 import com.jubensha.store.dm.dto.DmSaveDTO;
@@ -195,7 +196,7 @@ public class DmServiceImpl implements DmService {
         vo.setDmNo(dm.getDmNo());
         vo.setStageName(dm.getStageName());
         vo.setAvatar(dm.getAvatar());
-        vo.setPhone(dm.getPhone());
+        vo.setPhone(canSeeFullPhone() ? dm.getPhone() : maskPhone(dm.getPhone()));
         vo.setGender(dm.getGender());
         vo.setIntro(dm.getIntro());
         vo.setSessionPrice(dm.getSessionPrice());
@@ -223,5 +224,20 @@ public class DmServiceImpl implements DmService {
         }
         vo.setGoodGenreLabels(labels);
         return vo;
+    }
+
+    /** 手机号脱敏：138****8888。DM 列表/详情是匿名可访问的公开接口，不能返回完整号码。 */
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.length() < 7) {
+            return phone;
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    /** 只有拥有 dm:view 的管理端用户（管理员/店长）才看得到完整手机号，其余一律脱敏 */
+    private static boolean canSeeFullPhone() {
+        return SecurityUtils.getLoginUserOptional()
+                .map(u -> u.hasPermission("dm:view") || u.isAdmin() || u.hasRole("MANAGER"))
+                .orElse(false);
     }
 }

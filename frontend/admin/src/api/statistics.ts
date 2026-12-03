@@ -76,8 +76,9 @@ export interface RepeatData {
 }
 
 export interface StatQuery {
-  startDate?: string
-  endDate?: string
+  /** 起止日期，格式 YYYY-MM-DD（后端参数名就是 start / end） */
+  start?: string
+  end?: string
   period?: string
   days?: number
   metric?: string
@@ -126,5 +127,6 @@ export function getRepeat(params?: StatQuery): Promise<RepeatData> {
 }
 
 export function rebuildStatistics(date: string): Promise<void> {
-  return post<void>('/statistics/rebuild', { date })
+  // 后端是 @RequestParam date
+  return post<void>('/statistics/rebuild', undefined, { params: { date } })
 }

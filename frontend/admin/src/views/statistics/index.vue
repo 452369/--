@@ -214,18 +214,21 @@ const dateRange = ref<string[]>([
   dayjs().subtract(13, 'day').format('YYYY-MM-DD'),
   dayjs().format('YYYY-MM-DD')
 ])
-const metric = ref('revenue')
+// metric 取值必须与后端 StatMetric 枚举一致（REVENUE/ORDER_COUNT/SESSION_COUNT/OCCUPANCY_RATE），
+// 否则后端 of() 匹配不到会静默按营业额计算，四个指标会画出同一条曲线。
+const metric = ref('REVENUE')
 
 const metricOptions = [
-  { label: '营业额', value: 'revenue' },
-  { label: '订单数', value: 'orders' },
-  { label: '场次数', value: 'sessions' },
-  { label: '上座率', value: 'occupancy' }
+  { label: '营业额', value: 'REVENUE' },
+  { label: '订单数', value: 'ORDER_COUNT' },
+  { label: '场次数', value: 'SESSION_COUNT' },
+  { label: '上座率', value: 'OCCUPANCY_RATE' }
 ]
 
+// 后端统计接口统一用 start / end（不是 startDate / endDate）
 const query = computed(() => ({
-  startDate: dateRange.value[0],
-  endDate: dateRange.value[1],
+  start: dateRange.value[0],
+  end: dateRange.value[1],
   metric: metric.value
 }))
 
