@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     生成「毕设提交/答辩」交付包：源码 + 数据库 + 文档 + 可运行演示。
 .EXAMPLE
@@ -62,6 +62,9 @@ $mig = Join-Path $root "backend\src\main\resources\db\migration"
 Copy-Item (Join-Path $mig "V1__init_schema.sql") (Join-Path $db "01-schema.sql")
 Copy-Item (Join-Path $mig "V2__seed_data.sql") (Join-Path $db "02-seed-data.sql")
 Copy-Item (Join-Path $root "deploy\sql\reset-demo-data.sql") (Join-Path $db "03-reset-demo-data.sql")
+# 完整迁移链（V1..V6）原样附上：手工建库必须按版本号顺序全部执行，
+# 只跑 01-schema.sql 会缺 V3/V4/V5/V6 的结构变更（paid_players、checkin_code 等），启动即报字段不存在。
+Copy-Clean $mig (Join-Path $db "migrations") @()
 Copy-Clean (Join-Path $root "data\uploads") (Join-Path $db "uploads") @()
 
 $doc = Join-Path $stage "03-文档"
