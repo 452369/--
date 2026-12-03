@@ -341,11 +341,11 @@ public class GroupServiceImpl implements GroupService {
 
         SysUser joiner = sysUserMapper.selectById(userId);
         String joinerName = joiner == null || joiner.getNickname() == null ? "新玩家" : joiner.getNickname();
-        messageService.send(group.getInitiatorId(), MessageType.GROUP_JOIN,
-                joinerName + " 报名了你的拼局",
-                "拼局 " + group.getGroupNo() + " 当前 " + group.getCurrentPlayers() + "/"
-                        + group.getNeedPlayers() + " 人（已付 " + nz(group.getPaidPlayers()) + " 人）。"
-                        + "待对方完成支付后名额才最终锁定。", groupId);
+        // 成员变动通知全员：新玩家加入后，局内所有人都能看到当前进度
+        notifyMembers(groupId, MessageType.GROUP_JOIN, "有新玩家加入拼局",
+                joinerName + " 加入了《" + scriptService.require(group.getScriptId()).getName() + "》拼局，当前 "
+                        + group.getCurrentPlayers() + "/" + group.getNeedPlayers() + " 人（已付 "
+                        + nz(group.getPaidPlayers()) + " 人），待其完成支付后名额最终锁定。");
 
         if (group.getCurrentPlayers() >= group.getNeedPlayers()) {
             markFormed(group);
@@ -382,6 +382,10 @@ public class GroupServiceImpl implements GroupService {
             if (member.getMemberRole() == GroupMemberRole.LEADER) {
                 throw new BizException(ErrorCode.GROUP_LEADER_CANNOT_QUIT);
             }
+            // 已支付成员不能直接退出：应走退款申请流程（前端会引导到退款申请页）
+            if (member.getStatus() == GroupMemberStatus.PAID) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "已支付的订单请通过「申请退款」退出");
+            }
             int advanceHours = configService.getInt("group.lock.advance.hours", 2);
             if (group.getStartTime() != null
                     && LocalDateTime.now().isAfter(group.getStartTime().minusHours(advanceHours))) {
@@ -410,6 +414,10 @@ public class GroupServiceImpl implements GroupService {
                     orderService.cancel(member.getOrderId(), "退出拼局", userId, false);
                 }
             }
+            // 退出通知全员（此时该成员状态已变 QUIT，不会被通知到）
+            notifyMembers(groupId, MessageType.GROUP_MEMBER_DROP, "有玩家退出拼局",
+                    "一位玩家退出了《" + scriptService.require(group.getScriptId()).getName() + "》拼局，名额已释放，当前 "
+                            + group.getCurrentPlayers() + "/" + group.getNeedPlayers() + " 人。");
             return null;
         });
     }
@@ -788,12 +796,46 @@ public class GroupServiceImpl implements GroupService {
                             + "），可继续招募。", group.getId());
         }
 
-        // 发起人都走了，局没有意义：直接解散（已付的会全额退回）
+        // 发起人退出：优先转让给其他成员，无人接手才解散（已付的会全额退回）
         if (member.getMemberRole() == GroupMemberRole.LEADER
                 && !group.getStatus().finished()
                 && group.getStatus() != GroupStatus.LOCKED) {
-            dissolveGroup(group, "发起人未完成支付，拼局已解散");
+            transferLeaderOrDissolve(group, member);
         }
+    }
+
+    /**
+     * 发起人退出时转让发起人身份：
+     * 优先选已支付(PAID)且加入最早的成员，其次选仍在局中的最早加入成员；
+     * 局里没有第二个人时才解散。转让后通知全员。
+     */
+    private void transferLeaderOrDissolve(ScriptGroup group, GroupMember outgoingLeader) {
+        // 还在局里、能接手的成员（排除已退出的发起人自己）
+        List<GroupMember> candidates = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
+                .eq(GroupMember::getGroupId, group.getId())
+                .ne(GroupMember::getId, outgoingLeader.getId())
+                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED,
+                        GroupMemberStatus.PAID)
+                .orderByAsc(GroupMember::getJoinedAt));
+        if (candidates.isEmpty()) {
+            dissolveGroup(group, "发起人退出后无人接手，拼局已解散");
+            return;
+        }
+        // 最早支付的优先；都没有支付过就取最早加入的
+        GroupMember successor = candidates.stream()
+                .filter(m -> m.getStatus() == GroupMemberStatus.PAID)
+                .findFirst()
+                .orElse(candidates.get(0));
+        successor.setMemberRole(GroupMemberRole.LEADER);
+        groupMemberMapper.updateById(successor);
+        group.setInitiatorId(successor.getUserId());
+        scriptGroupMapper.updateById(group);
+
+        SysUser newLeader = sysUserMapper.selectById(successor.getUserId());
+        String newLeaderName = newLeader == null ? "新玩家" : newLeader.getNickname();
+        notifyMembers(group.getId(), MessageType.GROUP_JOIN, "发起人已变更",
+                "原发起人已退出拼局，" + newLeaderName + " 已接任发起人，拼局继续招募。");
+        log.info("发起人转让 groupNo={} 新发起人 userId={}", group.getGroupNo(), successor.getUserId());
     }
 
     // ==================== 内部方法 ====================

@@ -340,6 +340,10 @@ export interface RefundRequestVO {
   reviewNote?: string | null
   reviewAt?: string | null
   createdAt?: string
+  /** 预计处理时限（小时） */
+  reviewHours?: number
+  /** 预计完成时间 */
+  expectedAt?: string | null
 }
 
 export interface OrderPreviewParams {

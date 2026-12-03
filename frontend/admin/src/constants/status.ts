@@ -42,6 +42,7 @@ export const STATUS_MAP: Record<string, Record<string, StatusMeta>> = {
   order: {
     PENDING_PAY: { text: '待支付', tone: 'accent' },
     PAID: { text: '已支付', tone: 'info' },
+    REFUNDING: { text: '退款中', tone: 'warning' },
     CANCELLED: { text: '已取消', tone: 'tertiary' },
     REFUNDED: { text: '已退款', tone: 'warning' },
     COMPLETED: { text: '已完成', tone: 'success' }

@@ -15,8 +15,10 @@ import com.jubensha.store.order.dto.RefundDTO;
 import com.jubensha.store.order.dto.RefundReviewDTO;
 import com.jubensha.store.order.entity.Order;
 import com.jubensha.store.order.entity.RefundRequest;
+import com.jubensha.store.order.enums.OrderEvent;
 import com.jubensha.store.order.enums.OrderStatus;
 import com.jubensha.store.order.mapper.OrderMapper;
+import com.jubensha.store.order.statemachine.OrderStateMachine;
 import com.jubensha.store.order.mapper.RefundRequestMapper;
 import com.jubensha.store.order.vo.RefundRequestVO;
 import com.jubensha.store.script.entity.Script;
@@ -51,6 +53,7 @@ public class RefundRequestService {
     private final SystemConfigService configService;
     private final SysUserMapper sysUserMapper;
     private final ScriptMapper scriptMapper;
+    private final OrderStateMachine orderStateMachine;
 
     /** 用户提交退款申请；返回刚创建的申请单 */
     @Transactional(rollbackFor = Exception.class)
@@ -59,7 +62,8 @@ public class RefundRequestService {
         if (!Objects.equals(order.getUserId(), userId)) {
             throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
         }
-        if (!order.getStatus().paid()) {
+        // 撤回/拒绝后订单会回到 PAID，可再次申请；REFUNDING 说明已有待审申请
+        if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.REFUNDING) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "仅已支付订单可申请退款");
         }
         LocalDateTime sessionStart = order.getSessionStartTime();
@@ -84,6 +88,9 @@ public class RefundRequestService {
         request.setFee(estimate[1]);
         request.setStatus(RefundStatus.PENDING.name());
         requestMapper.insert(request);
+        // 订单进入「退款中」，售后列表可见；名额暂不释放
+        order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND_APPLY));
+        orderMapper.updateById(order);
         return toVo(request);
     }
 
@@ -100,10 +107,14 @@ public class RefundRequestService {
         if (!RefundStatus.PENDING.name().equals(request.getStatus())) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "该申请已处理，无法撤回");
         }
-        // 撤回后置 deleted=1：uk_order_pending(order_id,deleted) 唯一键只约束未删除记录，
-        // 这样用户撤回后可以对同一订单重新发起申请。
         request.setStatus(RefundStatus.CANCELLED.name());
         requestMapper.updateById(request);
+        // 订单从「退款中」回到「已支付」，用户可正常使用或重新申请
+        Order order = orderMapper.selectById(request.getOrderId());
+        if (order != null && order.getStatus() == OrderStatus.REFUNDING) {
+            order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND_REJECT));
+            orderMapper.updateById(order);
+        }
     }
 
     /** 门店审核：同意则执行真正退款，拒绝仅改状态 */
@@ -117,14 +128,21 @@ public class RefundRequestService {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "该申请已处理，请勿重复审核");
         }
         boolean approved = Boolean.TRUE.equals(dto.getApproved());
+        Order order = orderMapper.selectById(request.getOrderId());
         if (approved) {
-            // 复用原退款逻辑（门店身份、按规则扣违约金），退款失败会整体回滚
+            // 复用原退款逻辑（门店身份、按规则扣违约金），退款失败会整体回滚。
+            // 订单此时为 REFUNDING，paid() 含 REFUNDING，refund() 内部 fire(REFUND) → REFUNDED。
             RefundDTO refundDto = new RefundDTO();
             refundDto.setReason(request.getReason());
             orderService.refund(request.getOrderId(), refundDto, operatorId, true, true);
             request.setStatus(RefundStatus.APPROVED.name());
         } else {
             request.setStatus(RefundStatus.REJECTED.name());
+            // 拒绝：订单从「退款中」回到「已支付」
+            if (order != null && order.getStatus() == OrderStatus.REFUNDING) {
+                order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND_REJECT));
+                orderMapper.updateById(order);
+            }
         }
         request.setReviewBy(operatorId);
         request.setReviewAt(LocalDateTime.now());
@@ -207,6 +225,12 @@ public class RefundRequestService {
         vo.setReviewNote(r.getReviewNote());
         vo.setReviewAt(r.getReviewAt());
         vo.setCreatedAt(r.getCreatedAt());
+        // 预计完成时间：配置化时限，前端展示「预计 X 小时内处理」
+        int hours = configService.getInt("refund.review.hours", 48);
+        vo.setReviewHours(hours);
+        if (r.getCreatedAt() != null) {
+            vo.setExpectedAt(r.getCreatedAt().plusHours(hours));
+        }
         if (r.getScriptId() != null) {
             Script script = scriptMapper.selectById(r.getScriptId());
             vo.setScriptName(script == null ? null : script.getName());

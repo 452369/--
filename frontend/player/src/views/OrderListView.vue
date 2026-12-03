@@ -143,6 +143,9 @@ watch(activeTab, () => {
                 <van-button size="small" round plain @click.stop="goDetail(item)">查看详情</van-button>
                 <van-button size="small" round type="primary" @click.stop="goReview(item)">写评价</van-button>
               </template>
+              <template v-else-if="item.status === 'REFUNDING'">
+                <van-button size="small" round plain @click.stop="goDetail(item)">查看进度</van-button>
+              </template>
               <template v-else>
                 <van-button size="small" round plain @click.stop="goScript(item)">再约一次</van-button>
               </template>

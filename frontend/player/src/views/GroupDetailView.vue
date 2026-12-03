@@ -43,6 +43,22 @@ const myUnpaid = computed(() => {
   return self?.status === 'RESERVED'
 })
 const payAmount = computed(() => toNum(detail.value?.pricePerPerson))
+/** 我已支付 → 退出应走退款申请，而不是直接退出（后端也拒绝已支付直接退出） */
+const myPaid = computed(() => {
+  const me = userStore.profile?.id
+  if (!me) return false
+  const self = members.value.find((m) => Number(m.userId) === Number(me))
+  return self?.status === 'PAID'
+})
+
+/** 已支付成员点退出 → 跳订单详情的退款申请流程 */
+function goRefund(): void {
+  if (!myOrderId.value) {
+    void router.push({ name: 'orders', query: { status: 'PAID' } })
+    return
+  }
+  void router.push({ name: 'order-detail', params: { id: String(myOrderId.value) } })
+}
 
 /** 成员头像墙：有真实成员用真实昵称与头像，否则按已报名人数生成占位 */
 const memberList = computed(() => {
@@ -258,6 +274,7 @@ onMounted(() => {
             去支付 {{ formatMoney(payAmount) }}
           </van-button>
           <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">加入拼局</van-button>
+          <van-button v-else-if="myPaid && myOrderId" round plain block @click="goRefund">申请退款</van-button>
           <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>
           <van-button v-else round plain block disabled>{{ remaining > 0 ? '当前状态不可报名' : '名额已满' }}</van-button>
 

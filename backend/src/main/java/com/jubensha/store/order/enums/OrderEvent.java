@@ -13,6 +13,8 @@ public enum OrderEvent implements CodeEnum<String> {
     CANCEL("CANCEL", "取消订单"),
     TIMEOUT("TIMEOUT", "超时关闭"),
     REFUND("REFUND", "退款"),
+    REFUND_APPLY("REFUND_APPLY", "申请退款"),
+    REFUND_REJECT("REFUND_REJECT", "拒绝退款/撤回"),
     FINISH("FINISH", "场次完成");
 
     private final String code;

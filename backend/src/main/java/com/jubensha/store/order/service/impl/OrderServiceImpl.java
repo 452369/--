@@ -334,9 +334,9 @@ public class OrderServiceImpl implements OrderService {
                         query.getStartDate() == null ? null : query.getStartDate().atStartOfDay())
                 .lt(query.getEndDate() != null, Order::getCreatedAt,
                         query.getEndDate() == null ? null : query.getEndDate().plusDays(1).atStartOfDay());
-        // 退款/售后：整单退款，或发生过部分退款
+        // 退款/售后：退款中（审核未完）、已退款，或发生过部分退款
         if (Boolean.TRUE.equals(query.getAfterSale())) {
-            wrapper.and(w -> w.eq(Order::getStatus, OrderStatus.REFUNDED)
+            wrapper.and(w -> w.in(Order::getStatus, OrderStatus.REFUNDING, OrderStatus.REFUNDED)
                     .or().gt(Order::getRefundAmount, BigDecimal.ZERO));
         }
         if (Boolean.TRUE.equals(query.getMine()) || !admin) {

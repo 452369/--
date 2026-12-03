@@ -55,6 +55,7 @@ export const GROUP_STATUS: Dict = {
 export const ORDER_STATUS: Dict = {
   PENDING_PAY: { label: '待支付', tone: 'accent' },
   PAID: { label: '已支付', tone: 'info' },
+  REFUNDING: { label: '退款中', tone: 'warning' },
   CANCELLED: { label: '已取消', tone: 'tertiary' },
   REFUNDED: { label: '已退款', tone: 'warning' },
   COMPLETED: { label: '已完成', tone: 'success' },

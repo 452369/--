@@ -16,7 +16,7 @@ import { useUserStore } from '@/stores/user'
 import { toNum } from '@/utils/format'
 import { asList } from '@/utils/normalize'
 import { SCRIPT_CATEGORY, dictLabel } from '@/utils/dict'
-import { toastSuccess } from '@/utils/toast'
+import { confirm, redirectWithLoading, toastSuccess } from '@/utils/toast'
 import ScriptCover from '@/components/ScriptCover.vue'
 import GroupCard from '@/components/GroupCard.vue'
 import RankingCard from '@/components/RankingCard.vue'
@@ -163,12 +163,24 @@ async function onJoin(group: GroupVO): Promise<void> {
     void router.push({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
     return
   }
+  // 与列表页/详情页一致：先确认，再报名，确认后跳订单详情支付
+  const ok = await confirm({
+    title: '加入拼局',
+    message: `确定加入《${group.scriptName ?? '该剧本'}》的拼局吗？确认后将生成订单，请在 15 分钟内完成支付以锁定名额。`,
+    confirmText: '确认加入',
+  })
+  if (!ok) return
   joiningId.value = group.id
   try {
-    await groupStore.join(group.id)
-    toastSuccess('报名成功，请按时到场')
-    const data = await groupApi.page({ page: 1, size: 3, status: 'WAITING_FORMING' })
-    groups.value = data?.records ?? asList<GroupVO>(data)
+    const data = await groupStore.join(group.id)
+    const orderId = (data as { myOrderId?: number | null } | null)?.myOrderId
+    if (orderId) {
+      redirectWithLoading(router, { name: 'order-detail', params: { id: String(orderId) } }, '生成订单中…')
+    } else {
+      toastSuccess('报名成功，请按时到场')
+      const page = await groupApi.page({ page: 1, size: 3, status: 'WAITING_FORMING' })
+      groups.value = page?.records ?? asList<GroupVO>(page)
+    }
   } finally {
     joiningId.value = 0
   }

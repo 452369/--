@@ -61,6 +61,10 @@ const statusMeta = computed(() => {
   switch (status) {
     case 'PENDING_PAY':
       return { title: '待支付', desc: remain || '请在倒计时结束前完成支付' }
+    case 'REFUNDING': {
+      const hours = refundPending.value?.reviewHours ?? 48
+      return { title: '退款中', desc: `退款申请已提交，预计 ${hours} 小时内处理完成` }
+    }
     case 'PAID':
       if (refundPending.value?.status === 'PENDING') {
         return { title: '退款审核中', desc: '你的退款申请已提交，等待门店审核处理' }
@@ -363,18 +367,21 @@ onMounted(() => {
             去支付
           </van-button>
         </template>
-        <template v-else-if="detail.status === 'PAID'">
-          <van-button
-            v-if="refundPending?.status === 'PENDING'"
-            round
-            plain
-            class="od-btn"
-            :loading="acting"
-            @click="withdrawRefund"
-          >
+        <template v-else-if="detail.status === 'REFUNDING'">
+          <van-button round plain class="od-btn" :loading="acting" @click="withdrawRefund">
             撤回退款申请
           </van-button>
-          <van-button v-else round plain class="od-btn" :loading="acting" @click="openRefund">
+          <van-button
+            round
+            type="primary"
+            class="od-btn od-btn--accent"
+            @click="contactOpen = true"
+          >
+            联系门店
+          </van-button>
+        </template>
+        <template v-else-if="detail.status === 'PAID'">
+          <van-button round plain class="od-btn" :loading="acting" @click="openRefund">
             {{ refundPending?.status === 'REJECTED' ? '重新申请退款' : '申请退款' }}
           </van-button>
           <van-button

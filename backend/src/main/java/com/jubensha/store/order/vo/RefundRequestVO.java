@@ -30,4 +30,8 @@ public class RefundRequestVO implements Serializable {
     private String reviewNote;
     private LocalDateTime reviewAt;
     private LocalDateTime createdAt;
+    /** 预计处理时限（小时），取自 sys_config.refund.review.hours */
+    private Integer reviewHours;
+    /** 预计完成时间 = createdAt + reviewHours */
+    private LocalDateTime expectedAt;
 }
