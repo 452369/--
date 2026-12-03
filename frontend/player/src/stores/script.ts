@@ -14,6 +14,7 @@ function defaultFilters(): ScriptQuery {
     category: '',
     difficulty: undefined,
     minPlayers: undefined,
+    players: undefined,
     minPrice: undefined,
     maxPrice: undefined,
     status: 'ON_SHELF',
@@ -44,6 +45,7 @@ export const useScriptStore = defineStore('script', () => {
     if (f.category) count += 1
     if (f.difficulty) count += 1
     if (f.minPlayers) count += 1
+    if (f.players) count += 1
     if (f.minPrice !== undefined || f.maxPrice !== undefined) count += 1
     return count
   })

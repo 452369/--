@@ -64,6 +64,9 @@ public class ScriptServiceImpl implements ScriptService {
                         parseCategory(query.getCategory()))
                 .eq(query.getDifficulty() != null, Script::getDifficulty, query.getDifficulty())
                 .ge(query.getMinPlayers() != null, Script::getMinPlayers, query.getMinPlayers())
+                // 可玩人数：N 落在 [min_players, max_players] 区间内的剧本
+                .le(query.getPlayers() != null, Script::getMinPlayers, query.getPlayers())
+                .ge(query.getPlayers() != null, Script::getMaxPlayers, query.getPlayers())
                 .ge(query.getMinPrice() != null, Script::getPrice, query.getMinPrice())
                 .le(query.getMaxPrice() != null, Script::getPrice, query.getMaxPrice())
                 .eq(query.getRecommended() != null, Script::getRecommended, query.getRecommended());
@@ -83,7 +86,11 @@ public class ScriptServiceImpl implements ScriptService {
         if (sortBy == null || sortBy.isBlank()) {
             wrapper.orderByDesc(Script::getRecommended, Script::getHeat);
         }
-        Page<Script> page = scriptMapper.selectPage(query.toPage(Script.class, "heat"), wrapper);
+        // 未显式排序时让 wrapper 的「推荐位 > 热度」生效，避免被分页默认排序顶掉
+        Page<Script> page = (sortBy == null || sortBy.isBlank())
+                ? new Page<>(query.currentPage(), query.pageSize())
+                : query.toPage(Script.class, "heat");
+        page = scriptMapper.selectPage(page, wrapper);
         return PageResult.of(page, this::toVo);
     }
 

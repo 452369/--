@@ -1,17 +1,22 @@
 <!-- 剧本列表：题材/难度/人数/价格筛选 + 搜索 + 无限滚动 + 骨架屏 -->
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { scriptApi } from '@/api'
 import type { ScriptQuery, ScriptVO } from '@/api/types'
 import { usePagedList } from '@/composables/usePagedList'
 import { useScriptStore } from '@/stores/script'
 import { toastSuccess } from '@/utils/toast'
 
+const route = useRoute()
 const router = useRouter()
 const store = useScriptStore()
 
-const keyword = ref(store.filters.keyword ?? '')
+/** 分享/收藏链接里的 ?keyword= 直接落到筛选条件，否则直达会退化成全量列表 */
+const queryKeyword = String(route.query.keyword ?? '').trim()
+if (queryKeyword) store.patchFilters({ keyword: queryKeyword })
+
+const keyword = ref(queryKeyword || store.filters.keyword || '')
 const showFilter = ref(false)
 const sortKey = ref('heat')
 
@@ -19,7 +24,7 @@ const sortKey = ref('heat')
 const draft = reactive({
   category: store.filters.category ?? '',
   difficulty: undefined as number | undefined,
-  minPlayers: 0,
+  players: 0,
   maxPrice: 300,
 })
 
@@ -40,6 +45,18 @@ const paging = usePagedList<ScriptVO>((params) => scriptApi.page(params as unkno
   pageSize: 10,
   params: () => ({ ...store.filters }),
 })
+
+// 同页内 query 变化（如从分享链接再次跳入）时同步关键词；空 query 不入，避免清掉首页传来的关键词
+watch(
+  () => route.query.keyword,
+  (value) => {
+    const next = String(value ?? '').trim()
+    if (!next || next === keyword.value) return
+    keyword.value = next
+    store.patchFilters({ keyword: next })
+    void paging.reload()
+  }
+)
 
 /** 结果计数文案 */
 const countText = computed(() => (paging.firstLoaded.value ? `共找到 ${paging.total.value} 个剧本` : '正在加载...'))
@@ -67,7 +84,7 @@ function onSearch(): void {
 function openFilter(): void {
   draft.category = store.filters.category ?? ''
   draft.difficulty = store.filters.difficulty
-  draft.minPlayers = store.filters.minPlayers ?? 0
+  draft.players = store.filters.players ?? 0
   draft.maxPrice = Number(store.filters.maxPrice ?? 300)
   showFilter.value = true
 }
@@ -77,7 +94,7 @@ function resetFilter(): void {
   keyword.value = ''
   draft.category = ''
   draft.difficulty = undefined
-  draft.minPlayers = 0
+  draft.players = 0
   draft.maxPrice = 300
   showFilter.value = false
   void paging.reload()
@@ -87,7 +104,9 @@ function confirmFilter(): void {
   store.patchFilters({
     category: draft.category,
     difficulty: draft.difficulty,
-    minPlayers: draft.minPlayers > 0 ? draft.minPlayers : undefined,
+    // 可玩人数：命中 minPlayers <= N <= maxPlayers 的剧本；传 minPlayers=undefined 清掉旧值
+    players: draft.players > 0 ? draft.players : undefined,
+    minPlayers: undefined,
     maxPrice: draft.maxPrice < 300 ? draft.maxPrice : undefined,
   })
   showFilter.value = false
@@ -248,8 +267,8 @@ function goDetail(script: ScriptVO): void {
         </div>
 
         <div class="filter__group">
-          <p class="filter__label">最少人数：{{ draft.minPlayers > 0 ? draft.minPlayers + ' 人' : '不限' }}</p>
-          <van-slider v-model="draft.minPlayers" :min="0" :max="10" :step="1" bar-height="4px" />
+          <p class="filter__label">可玩人数：{{ draft.players > 0 ? draft.players + ' 人' : '不限' }}</p>
+          <van-slider v-model="draft.players" :min="0" :max="10" :step="1" bar-height="4px" />
         </div>
 
         <div class="filter__group">

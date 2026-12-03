@@ -150,6 +150,8 @@ export interface ScriptQuery extends PageQuery {
   category?: string
   difficulty?: number
   minPlayers?: number
+  /** 可玩人数：当前能凑出的人数，命中 minPlayers <= N <= maxPlayers 的剧本 */
+  players?: number
   minPrice?: number
   maxPrice?: number
   keyword?: string
@@ -642,6 +644,17 @@ export interface MessageVO {
   bizId?: number | null
   readFlag?: number | boolean
   createdAt?: string
+}
+
+/** 门店与客服联系方式 */
+export interface ContactVO {
+  storeName: string
+  storePhone: string
+  storeAddress: string
+  storeHours: string
+  servicePhone: string
+  serviceWechat: string
+  serviceHours: string
 }
 
 /* ------------------------- misc ------------------------- */

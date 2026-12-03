@@ -37,7 +37,6 @@ const rankings = ref<RankingScriptVO[]>([])
 const notice = ref<MessageVO | null>(null)
 const unread = ref(0)
 const joiningId = ref(0)
-const searchKeyword = ref('')
 
 const recommended = computed(() => scriptStore.recommendList)
 const rankingSubtitle = computed(() =>
@@ -105,22 +104,27 @@ async function loadAll(): Promise<void> {
       .catch(() => {
         rankings.value = []
       }),
-    messageApi
-      .page({ page: 1, size: 1 })
-      .then((data) => {
-        notice.value = data?.records?.[0] ?? null
-      })
-      .catch(() => {
-        notice.value = null
-      }),
-    messageApi
-      .unreadCount()
-      .then((count) => {
-        unread.value = toNum(count)
-      })
-      .catch(() => {
-        unread.value = 0
-      })
+    // 游客不请求需登录的消息接口，避免 401 把首页踢去登录页
+    userStore.isLogin
+      ? messageApi
+          .page({ page: 1, size: 1 })
+          .then((data) => {
+            notice.value = data?.records?.[0] ?? null
+          })
+          .catch(() => {
+            notice.value = null
+          })
+      : Promise.resolve(),
+    userStore.isLogin
+      ? messageApi
+          .unreadCount()
+          .then((count) => {
+            unread.value = toNum(count)
+          })
+          .catch(() => {
+            unread.value = 0
+          })
+      : Promise.resolve()
   ]
   const results = await Promise.allSettled(tasks)
   error.value = results.every((item) => item.status === 'rejected') && recommended.value.length === 0
@@ -135,8 +139,8 @@ function goGroup(id: number | string): void {
   void router.push({ name: 'group-detail', params: { id: String(id) } })
 }
 
+/** 首页搜索框只是入口：点击进入剧本库，真正的输入与筛选在列表页完成 */
 function onSearch(): void {
-  scriptStore.patchFilters({ keyword: searchKeyword.value.trim() })
   void router.push({ name: 'scripts' })
 }
 
@@ -225,19 +229,11 @@ onBeforeUnmount(() => {
       <span class="brand__hint">沉浸叙事 · 同城拼局</span>
     </div>
 
-    <!-- ============ 搜索 ============ -->
-    <form class="search" role="search" @submit.prevent="onSearch">
+    <!-- ============ 搜索（入口：点击直接进入剧本库，搜索在列表页完成） ============ -->
+    <button class="search" type="button" aria-label="搜索剧本名称、题材或作者" @click="onSearch">
       <van-icon name="search" size="18" class="search__icon" />
-      <input
-        v-model="searchKeyword"
-        class="search__input"
-        type="search"
-        enterkeyhint="search"
-        :placeholder="searchPlaceholder"
-        aria-label="搜索剧本名称、题材或作者"
-      />
-      <button class="search__go" type="submit">搜索</button>
-    </form>
+      <span class="search__text">{{ searchPlaceholder }}</span>
+    </button>
 
     <!-- ============ 快捷入口 ============ -->
     <nav class="quick" aria-label="快捷入口">
@@ -531,6 +527,7 @@ onBeforeUnmount(() => {
   width: calc(100% - var(--page-x) * 2);
   margin: var(--sp-4) var(--page-x) 0;
   padding: 11px var(--sp-2) 11px var(--sp-4);
+  font-family: inherit;
   border-radius: var(--r-full);
   border: 1px solid var(--c-border);
   background: var(--c-bg-elevated);
@@ -539,10 +536,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
   text-align: left;
   transition: border-color var(--d-fast) var(--ease-out);
-}
-
-.search:active {
-  border-color: var(--c-border-brand);
 }
 
 .search__icon {
@@ -871,8 +864,14 @@ onBeforeUnmount(() => {
 }
 
 .search:focus-within {
-  border-color: var(--c-border-brand);
-  box-shadow: 0 0 0 3px var(--c-brand-soft);
+  border-color: var(--c-border-subtle);
+  box-shadow: none;
+}
+
+/* 现在它是跳转入口（button），点完不该留紫色焦点框 */
+.search:focus,
+.search:focus-visible {
+  outline: none;
 }
 
 .search__input {

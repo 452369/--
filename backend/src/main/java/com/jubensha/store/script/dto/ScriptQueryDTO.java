@@ -27,6 +27,11 @@ public class ScriptQueryDTO extends PageQuery implements Serializable {
     private String status;
     private Integer difficulty;
     private Integer minPlayers;
+    /**
+     * 可玩人数：玩家「能凑出的总人数」，命中 min_players &lt;= N &lt;= max_players 的剧本。
+     * 与 minPlayers（剧本最少人数下限）语义不同，玩家端筛选用这个。
+     */
+    private Integer players;
     private BigDecimal minPrice;
     private BigDecimal maxPrice;
     private Integer recommended;
