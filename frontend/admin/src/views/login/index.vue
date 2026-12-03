@@ -58,7 +58,7 @@
 
         <a-alert v-if="isDemo" class="login__tip" type="info" show-icon>
           <template #message>
-            本地演示账号：admin / manager / staff01，初始密码 <b>123456</b>
+            本地演示账号：admin / manager / staff01
           </template>
         </a-alert>
       </div>
