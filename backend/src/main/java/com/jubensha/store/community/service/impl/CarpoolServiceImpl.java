@@ -64,13 +64,13 @@ public class CarpoolServiceImpl implements CarpoolService {
             wrapper.ne(CarpoolPost::getStatus, CarpoolStatus.CLOSED)
                     .ge(CarpoolPost::getPlayDate, LocalDate.now());
         }
-        // 默认按开局日期升序（最近的在前）→ id 升序；显式传排序时以传参为准
+        // 默认排序：还缺人的在前（开局日期升序），已凑齐的（need_players<=0）沉到底部；
+        // 布尔表达式 (need_players <= 0) 升序实现：0=还缺人、1=已满。
+        // 显式传排序时以传参为准，不干预。
         Page<CarpoolPost> page;
         if (query.getSortBy() == null || query.getSortBy().isBlank()) {
             page = new Page<>(query.currentPage(), query.pageSize());
-            // 纯按开局日期升序，置顶帖不再插队，否则会破坏「就近优先」
-            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("play_date"));
-            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("id"));
+            wrapper.last("ORDER BY (need_players <= 0) ASC, play_date ASC, id ASC");
         } else {
             page = query.toPage(CarpoolPost.class, "play_date");
         }

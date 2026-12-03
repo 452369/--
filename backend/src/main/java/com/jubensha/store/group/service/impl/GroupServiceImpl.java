@@ -166,11 +166,13 @@ public class GroupServiceImpl implements GroupService {
             }
             wrapper.in(ScriptGroup::getId, groupIds);
         }
-        // 默认按开场时间升序（离现在最近的排在前面）；前端显式传排序时以传参为准
+        // 默认排序：未满员的在前（离现在最近的开场时间优先），已满员的统一沉到底部；
+        // 用布尔表达式 (current_players >= need_players) 升序实现，0=未满在前、1=已满在后。
+        // 前端显式传排序时以传参为准，不干预。
         Page<ScriptGroup> page;
         if (query.getSortBy() == null || query.getSortBy().isBlank()) {
             page = new Page<>(query.currentPage(), query.pageSize());
-            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("start_time"));
+            wrapper.last("ORDER BY (current_players >= need_players) ASC, start_time ASC");
         } else {
             page = query.toPage(ScriptGroup.class, "start_time");
         }
