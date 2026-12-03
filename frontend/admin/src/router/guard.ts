@@ -46,6 +46,6 @@ export function setupRouterGuard(router: Router): void {
   })
 
   router.afterEach((to) => {
-    document.title = to.meta.title ? `${to.meta.title} · 迷雾剧场门店管理端` : '迷雾剧场门店管理端'
+    document.title = to.meta.title ? `${to.meta.title} · 谜局门店管理端` : '谜局门店管理端'
   })
 }

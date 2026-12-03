@@ -44,7 +44,7 @@
 │   │   └── JuBenShaApplication.java
 │   ├── src/main/resources/
 │   │   ├── application.yml           # 主配置（全部支持环境变量覆盖）
-│   │   └── db/migration/             # Flyway：V1 建表、V2 种子数据
+│   │   └── db/migration/             # Flyway：V1 建表、V2 种子数据、V3~V7 增量（权限/拼局支付/核销码/联系方式/品牌名）
 │   ├── src/test/java/                # 核心业务单测
 │   ├── Dockerfile
 │   └── pom.xml
@@ -95,7 +95,7 @@ docker compose -f deploy/docker-compose.yml logs -f backend
 | http://localhost:8080/actuator/health | 健康检查 |
 | localhost:3306 / localhost:6379 | MySQL / Redis |
 
-Flyway 会自动执行 `V1__init_schema.sql`（33 张表）与 `V2__seed_data.sql`（角色权限、14 个剧本、4 名 DM、会员与流水、近 14 天统计样本）。
+Flyway 会自动按序执行 `V1__init_schema.sql`（33 张表）→ `V7__brand_name.sql`（角色权限、14 个剧本、4 名 DM、会员与流水、近 14 天统计样本，以及后续增量：玩家自助退款权限、拼局报名即付、订单核销码、门店联系方式、品牌名统一）。
 
 ### 4.2 无 Docker / 无 Redis（本机最快启动）
 
@@ -111,7 +111,7 @@ Get-Content .\deploy\sql\init-local-db.sql -Raw | mysql -uroot -p
 > PowerShell 不支持 `<` 输入重定向，所以必须用管道写法。
 > 该脚本只创建库与专用账号（`jubensha / juben123456`），**33 张表与种子数据由 Flyway 在后端启动时自动执行**。
 
-**第 2 步 · 启动后端**（Flyway 自动建表 + 导数据，日志出现 `Successfully applied 2 migrations` 即成功）
+**第 2 步 · 启动后端**（Flyway 自动建表 + 导数据，日志出现 `Successfully applied 7 migrations` 即成功）
 
 ```powershell
 .\scripts\start-local.ps1
@@ -276,7 +276,7 @@ cd backend
 mvn test
 ```
 
-当前共 **40 个测试全部通过**（36 个单元测试 + 4 个上下文装配集成测试）：
+当前共 **61 个测试全部通过**（57 个单元/切片测试 + 4 个上下文装配集成测试）：
 
 | 测试类 | 用例数 | 覆盖点 |
 |--------|--------|--------|
@@ -284,8 +284,13 @@ mvn test
 | `GroupStateMachineTest` | 7 | 拼局状态流转、非法流转 30002、终态、可报名判定 |
 | `OrderStateMachineTest` | 5 | 支付、重复支付拦截、超时关闭、退款、完成 |
 | `DmScheduleConflictCheckerTest` | 7 | 区间重叠、休息间隔、跨天午夜场、冲突文案 |
-| `SettlementEngineTest` | 11 | 会员折扣、券叠加/门槛/范围/已使用、积分上限与取整、应付下限 |
-| `MemberServiceTest` | 6 | 赠送金优先扣减、余额不足 60002、积分流水、积分不足 60003 |
+| `SettlementEngineTest` | 12 | 会员折扣、券叠加/门槛/范围/已使用、积分上限与取整、应付下限 |
+| `MemberServiceTest` | 9 | 赠送金优先扣减、余额不足 60002、积分流水、积分不足 60003 |
+| `SecurityHardeningTest` | 7 | 令牌黑名单 fail-fast、公开路径越权、脱敏等安全基线 |
+| `OrderRefundTest` | 2 | 退款违约金计算、实退金额边界 |
+| `AuthLogoutTest` | 3 | 登出黑名单、重复登出幂等 |
+| `ReviewPageTest` | 3 | 评价分页与剧透折叠 |
+| `StatisticsRepeatTest` | 2 | 复购率口径（周期内 ≥2 单）|
 
 > `ApplicationContextTest` 使用 H2（test scope 内存库）并关闭 Flyway，只验证 Bean 装配，不依赖 MySQL/Redis。
 > 它在开发阶段实际拦截到一个缺陷：`OperLogService` 实现接口且带 `@Async` 时被 JDK 动态代理包装，导致按具体类型注入失败；已通过 `@EnableAsync(proxyTargetClass = true)` 统一为 CGLIB 代理修复。
@@ -328,7 +333,7 @@ A：令牌过期（默认 24 小时）或退出登录后令牌进入黑名单。
 A：`docker compose down -v` 删除数据卷后重新 `up`，Flyway 会重新执行 V1/V2。
 
 **Q：Flyway 报 checksum 不匹配？**
-A：已执行过的迁移脚本不可修改。请新增 `V3__xxx.sql` 进行增量变更，或按上一问重置数据库。
+A：已执行过的迁移脚本不可修改。请新增 `V8__xxx.sql` 进行增量变更，或按上一问重置数据库。
 
 ---
 

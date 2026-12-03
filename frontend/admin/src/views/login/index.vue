@@ -4,7 +4,7 @@
     <section class="login__brand">
       <div class="login__brand-inner">
         <div class="login__logo" aria-hidden="true">迷</div>
-        <h1 class="login__title">迷雾剧场 · 门店管理端</h1>
+        <h1 class="login__title">谜局 · 门店管理端</h1>
         <p class="login__slogan">剧本杀门店预约管理系统</p>
         <ul class="login__features">
           <li>剧本库 · 拼局 · 场次 · 订单全流程管理</li>
@@ -62,7 +62,7 @@
           </template>
         </a-alert>
       </div>
-      <p class="login__copyright">© {{ year }} 迷雾剧场 · 剧本杀门店预约系统</p>
+      <p class="login__copyright">© {{ year }} 谜局 · 剧本杀门店预约系统</p>
     </section>
   </div>
 </template>

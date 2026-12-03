@@ -11,7 +11,7 @@
       <div class="brand" :class="{ 'brand--collapsed': appStore.collapsed }">
         <span class="brand__logo" aria-hidden="true">迷</span>
         <span v-show="!appStore.collapsed" class="brand__text">
-          迷雾剧场
+          谜局
           <small>STORE ADMIN</small>
         </span>
       </div>
