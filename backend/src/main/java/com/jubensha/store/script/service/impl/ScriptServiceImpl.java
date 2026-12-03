@@ -55,6 +55,7 @@ public class ScriptServiceImpl implements ScriptService {
     private final ScriptStatusRecordMapper recordMapper;
     private final SysUserMapper sysUserMapper;
     private final KeyValueStore keyValueStore;
+    private final com.jubensha.store.system.service.SystemConfigService configService;
 
     public PageResult<ScriptVO> page(ScriptQueryDTO query) {
         LambdaQueryWrapper<Script> wrapper = Wrappers.<Script>lambdaQuery()
@@ -105,6 +106,9 @@ public class ScriptServiceImpl implements ScriptService {
         vo.setBackground(script.getBackground());
         vo.setPublishAt(script.getPublishAt());
         vo.setRecords(records(id));
+        // 退款规则透出给玩家端：在剧本详情提前告知违约金口径
+        vo.setCancelFreeHours(configService.getInt("order.cancel.free.hours", 24));
+        vo.setCancelFeeRate(configService.getDecimal("order.cancel.fee.rate", new java.math.BigDecimal("0.30")));
         return vo;
     }
 

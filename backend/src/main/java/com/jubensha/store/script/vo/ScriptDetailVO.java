@@ -33,4 +33,8 @@ public class ScriptDetailVO extends ScriptVO implements Serializable {
     private List<ReviewVO> recentReviews;
     /** 近 7 天可预约时段 */
     private List<SlotVO> availableSlots;
+    /** 免费取消窗口（小时），取自 sys_config.order.cancel.free.hours */
+    private Integer cancelFreeHours;
+    /** 超时取消费率（0~1），取自 sys_config.order.cancel.fee.rate */
+    private BigDecimal cancelFeeRate;
 }

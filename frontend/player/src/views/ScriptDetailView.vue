@@ -292,6 +292,12 @@ onMounted(() => {
             <li><van-icon name="passed" size="12" />优惠券可叠加</li>
             <li><van-icon name="passed" size="12" />积分抵扣</li>
           </ul>
+          <!-- 退款规则前置告知：避免用户下单后才发现违约金 -->
+          <p class="detail__refund-rule">
+            <van-icon name="info-o" size="12" />
+            开场前 {{ detail.cancelFreeHours ?? 24 }} 小时可免费取消；之后取消按
+            {{ Math.round(toNum(detail.cancelFeeRate) * 100) }}% 收取违约金
+          </p>
         </section>
 
         <!-- ============ 剧情简介 ============ -->
@@ -712,6 +718,24 @@ onMounted(() => {
 
 .detail__benefits :deep(.van-icon) {
   color: var(--c-success);
+}
+
+/* 退款规则前置告知 */
+.detail__refund-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: var(--sp-3) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px dashed var(--c-border);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--c-text-tertiary);
+}
+.detail__refund-rule :deep(.van-icon) {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--c-warning);
 }
 
 /* ==================== 通用区块 ==================== */

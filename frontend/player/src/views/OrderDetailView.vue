@@ -63,7 +63,10 @@ const statusMeta = computed(() => {
       return { title: '待支付', desc: remain || '请在倒计时结束前完成支付' }
     case 'REFUNDING': {
       const hours = refundPending.value?.reviewHours ?? 48
-      return { title: '退款中', desc: `退款申请已提交，预计 ${hours} 小时内处理完成` }
+      const fee = toNum(refundPending.value?.fee)
+      const amount = toNum(refundPending.value?.amount)
+      const feeTip = fee > 0 ? `（违约金 ${formatMoney(fee)}，预计实退 ${formatMoney(amount)}）` : `（预计全额退款 ${formatMoney(amount || detail.value?.paidAmount)}）`
+      return { title: '退款中', desc: `退款申请已提交，预计 ${hours} 小时内处理 ${feeTip}` }
     }
     case 'PAID':
       if (refundPending.value?.status === 'PENDING') {
@@ -170,6 +173,15 @@ async function submitRefund(): Promise<void> {
     toastError('请选择退款原因')
     return
   }
+  const est = refundEstimate.value
+  const actual = est ? formatMoney(est.actualRefund) : ''
+  const feeTip = est && toNum(est.fee) > 0 ? `，其中扣除违约金 ${formatMoney(est.fee)}` : ''
+  const ok = await confirm({
+    title: '确认退款申请',
+    message: `确认提交退款申请吗？预计实退 ${actual}${feeTip}。提交后需门店审核，审核通过才会退款。`,
+    confirmText: '确认提交',
+  })
+  if (!ok) return
   acting.value = true
   try {
     await orderApi.applyRefund(orderId.value, refundReason.value)

@@ -54,6 +54,12 @@ const myPaid = computed(() => {
   return self?.status === 'PAID'
 })
 
+/** 点头像/海报 → 剧本详情 */
+function goScriptDetail(): void {
+  if (!detail.value?.scriptId) return
+  void router.push({ name: 'script-detail', params: { id: String(detail.value.scriptId) } })
+}
+
 /** 已支付成员点退出 → 跳订单详情的退款申请流程 */
 function goRefund(): void {
   if (!myOrderId.value) {
@@ -206,7 +212,7 @@ onMounted(() => {
         </div>
         <div class="group-detail__hero-inner">
           <ScriptCover
-            class="group-detail__poster"
+            class="group-detail__poster is-clickable"
             :id="detail.scriptId"
             :name="detail.scriptName"
             :category="detail.category"
@@ -215,6 +221,7 @@ onMounted(() => {
             size="lg"
             radius="14px"
             fit="contain"
+            @click="goScriptDetail"
           />
           <div class="group-detail__head">
             <span class="group-detail__serial num">拼局档案 · NO. {{ String(detail.id).padStart(3, '0') }}</span>
@@ -403,6 +410,9 @@ onMounted(() => {
   box-shadow:
     0 10px 28px rgba(0, 0, 0, 0.55),
     inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.group-detail__poster.is-clickable {
+  cursor: pointer;
 }
 .group-detail__head {
   flex: 1;

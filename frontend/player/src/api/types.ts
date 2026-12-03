@@ -124,6 +124,10 @@ export interface ScriptDetailVO extends ScriptVO {
   /** 近 5 条评价摘要 */
   recentReviews?: ReviewVO[]
   records?: ScriptStatusRecordVO[]
+  /** 免费取消窗口（小时） */
+  cancelFreeHours?: number
+  /** 超时取消费率（0~1） */
+  cancelFeeRate?: number | string
 }
 
 export interface ScriptStatusRecordVO {
