@@ -161,6 +161,16 @@ public class OrderServiceImpl implements OrderService {
         }
         validatePlayerCount(script, dto.getPlayerCount());
 
+        // 防重复下单兜底：X-Idem-Key 由前端生成，双击/网络重试时可能带的是新 key，
+        // 幂等切面拦不住。这里再按「同用户 + 同一拼局/场次 + 仍未过期」判一次，
+        // 命中就直接返回那张待支付订单，不新建。
+        Order pending = findPendingOrder(dto, userId);
+        if (pending != null) {
+            log.info("复用未支付订单 orderNo={} userId={} groupId={} sessionId={}",
+                    pending.getOrderNo(), userId, dto.getGroupId(), dto.getSessionId());
+            return detail(pending.getId(), userId, false);
+        }
+
         BigDecimal unitPrice = script.getPrice();
         String sessionStart = null;
         if (dto.getGroupId() != null) {
@@ -236,6 +246,21 @@ public class OrderServiceImpl implements OrderService {
         }
         log.info("订单创建成功 orderNo={} userId={} 应付={}", order.getOrderNo(), userId, order.getPayAmount());
         return detail(order.getId(), userId, false);
+    }
+
+    /** 查同一用户在同一拼局/场次下仍未过期的待支付订单（防重复下单） */
+    private Order findPendingOrder(OrderCreateDTO dto, Long userId) {
+        if (dto.getGroupId() == null && dto.getSessionId() == null) {
+            return null;
+        }
+        return orderMapper.selectOne(Wrappers.<Order>lambdaQuery()
+                .eq(Order::getUserId, userId)
+                .eq(Order::getStatus, OrderStatus.PENDING_PAY)
+                .eq(dto.getGroupId() != null, Order::getGroupId, dto.getGroupId())
+                .eq(dto.getSessionId() != null, Order::getSessionId, dto.getSessionId())
+                .gt(Order::getExpireAt, LocalDateTime.now())
+                .orderByDesc(Order::getId)
+                .last("limit 1"));
     }
 
     /** 为拼局成员补单（成团/锁局/转整车时调用；已有订单的成员自动跳过） */

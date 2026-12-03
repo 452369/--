@@ -38,4 +38,4 @@ management:
 
 logging:
   level:
-    com.jubensha.store: debug
+    com.jubensha.store: info

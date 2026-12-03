@@ -1,8 +1,9 @@
 spring:
   flyway:
     clean-disabled: true
-    # 生产只执行建表迁移，绝不执行 V2 演示种子数据（含默认弱口令账号）
-    target: 1
+    # 迁移必须一路跑到最新：V1 建表，V3/V4/V5 是结构变更（gp_group.paid_players、
+    # od_order.checkin_code 等），卡在 V1 会让这些列缺失、相关接口直接 500。
+    # V2 演示种子（含默认弱口令账号）由上线后执行 deploy/sql/reset-demo-data.sql 清理，见 docs/08。
     ignore-migration-patterns: "*:future"
 
 mybatis-plus:
