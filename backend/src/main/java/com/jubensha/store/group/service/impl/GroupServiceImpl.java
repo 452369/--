@@ -296,24 +296,36 @@ public class GroupServiceImpl implements GroupService {
         if (group.getCurrentPlayers() >= group.getNeedPlayers()) {
             throw new BizException(ErrorCode.GROUP_FULL);
         }
-        Long joined = groupMemberMapper.selectCount(Wrappers.<GroupMember>lambdaQuery()
+        // 查该用户在此拼局的所有历史记录（uk_group_member(group_id,user_id,deleted) 唯一，最多一条）
+        GroupMember existing = groupMemberMapper.selectOne(Wrappers.<GroupMember>lambdaQuery()
                 .eq(GroupMember::getGroupId, groupId)
                 .eq(GroupMember::getUserId, userId)
-                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED,
-                        GroupMemberStatus.PAID));
-        if (joined != null && joined > 0) {
+                .last("limit 1"));
+        if (existing != null && existing.getStatus() != null && existing.getStatus().occupied()) {
+            // 仍占用名额（待支付/已报名/已支付）→ 拒绝重复报名
             throw new BizException(ErrorCode.GROUP_ALREADY_JOINED);
         }
         assertUserTimeFree(userId, group);
 
-        GroupMember member = new GroupMember();
-        member.setGroupId(groupId);
-        member.setUserId(userId);
-        member.setMemberRole(GroupMemberRole.MEMBER);
-        member.setStatus(GroupMemberStatus.RESERVED);
-        member.setSeats(1);
-        member.setJoinedAt(LocalDateTime.now());
-        groupMemberMapper.insert(member);
+        GroupMember member;
+        if (existing != null) {
+            // 退款/超时/退出后重新加入：复用旧记录，避免撞 uk_group_member 唯一键
+            member = existing;
+            member.setStatus(GroupMemberStatus.RESERVED);
+            member.setOrderId(null);
+            member.setQuitAt(null);
+            member.setJoinedAt(LocalDateTime.now());
+            groupMemberMapper.updateById(member);
+        } else {
+            member = new GroupMember();
+            member.setGroupId(groupId);
+            member.setUserId(userId);
+            member.setMemberRole(GroupMemberRole.MEMBER);
+            member.setStatus(GroupMemberStatus.RESERVED);
+            member.setSeats(1);
+            member.setJoinedAt(LocalDateTime.now());
+            groupMemberMapper.insert(member);
+        }
 
         group.setCurrentPlayers(group.getCurrentPlayers() + 1);
         int rows = scriptGroupMapper.updateById(group);

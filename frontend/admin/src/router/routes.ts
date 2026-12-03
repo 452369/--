@@ -115,6 +115,13 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '退款审核', perm: 'order:refund', group: 'refund' }
       },
       {
+        // 别名：/refund 也指向退款审核页，避免单复数路径差异导致 404
+        path: 'refund',
+        name: 'RefundReviewAlias',
+        component: () => import('@/views/order/RefundReview.vue'),
+        meta: { title: '退款审核', perm: 'order:refund', group: 'refund', hidden: true }
+      },
+      {
         path: 'dms',
         name: 'DmList',
         component: () => import('@/views/dm/DmList.vue'),
