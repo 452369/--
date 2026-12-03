@@ -26,7 +26,9 @@ const paidPercent = computed(() => Math.min(100, Math.round((paid.value / need.v
 const percent = computed(() => Math.min(100, Math.round((current.value / need.value) * 100)))
 const remaining = computed(() => Math.max(0, need.value - current.value))
 const isWaiting = computed(() => ['WAITING_FORMING', 'FORMING'].includes(String(detail.value?.status)))
-const joined = computed(() => groupStore.isJoined(groupId.value) || Boolean(detail.value?.joined))
+// 以服务端实时的 joined 为准；仅在详情尚未加载时用本地缓存兜底，避免首帧闪烁。
+// 不能长期用本地缓存：超时被踢/退款后服务端 joined=false，本地缓存却永远是 true。
+const joined = computed(() => (detail.value ? Boolean(detail.value.joined) : groupStore.isJoined(groupId.value)))
 const isInitiator = computed(
   () => Boolean(userStore.profile?.id) && Number(detail.value?.initiatorId) === Number(userStore.profile?.id),
 )
@@ -46,7 +48,7 @@ const payAmount = computed(() => toNum(detail.value?.pricePerPerson))
 const memberList = computed(() => {
   if (members.value.length) return members.value
   return Array.from({ length: current.value }, (_, index) => ({
-    nickname: index === 0 ? detail.value?.initiatorName || '发起人' : `玩家${index + 1}`,
+    nickname: index === 0 ? detail.value?.initiatorNickname || detail.value?.initiatorName || '发起人' : `玩家${index + 1}`,
     userId: index
   }))
 })
@@ -230,7 +232,7 @@ onMounted(() => {
           </div>
           <div class="info-row">
             <span>发起人</span>
-            <span>{{ detail.initiatorName || '神秘玩家' }}</span>
+            <span>{{ detail.initiatorNickname || detail.initiatorName || '神秘玩家' }}</span>
           </div>
           <div v-if="detail.remark" class="info-row">
             <span>备注</span>

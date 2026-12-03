@@ -1,6 +1,6 @@
 <!-- 订单详情：仿美团团购订单结构（状态条 → 商品卡 → 入场券 → 订单信息 → 金额明细） -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api'
 import type { OrderVO, PaymentRecordVO } from '@/api/types'
@@ -24,6 +24,16 @@ const contactOpen = ref(false)
 const detail = computed(() => orderStore.detail)
 const breakdown = computed(() => orderStore.breakdown)
 
+/** 每秒递增的时间戳：驱动待支付状态条的剩余支付时间实时刷新 */
+const now = ref(Date.now())
+let tickTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  tickTimer = setInterval(() => { now.value = Date.now() }, 1000)
+})
+onUnmounted(() => {
+  if (tickTimer) clearInterval(tickTimer)
+})
+
 /** 已支付/已完成且有核销码才展示入场凭证 */
 const showTicket = computed(
   () => Boolean(detail.value?.checkinCode) && ['PAID', 'COMPLETED'].includes(String(detail.value?.status)),
@@ -45,7 +55,7 @@ const checkedIn = computed(() => Boolean(detail.value?.checkedInAt))
 
 const statusMeta = computed(() => {
   const status = String(detail.value?.status ?? '')
-  const remain = detail.value?.expireAt ? remainText(detail.value.expireAt) : ''
+  const remain = detail.value?.expireAt ? remainText(detail.value.expireAt, now.value) : ''
   switch (status) {
     case 'PENDING_PAY':
       return { title: '待支付', desc: remain || '请在倒计时结束前完成支付' }

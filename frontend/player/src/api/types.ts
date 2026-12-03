@@ -169,7 +169,10 @@ export interface GroupVO {
   scriptCategory?: string
   scriptDuration?: number
   initiatorId?: number
+  /** 发起人昵称（后端字段名是 initiatorNickname，两种都兼容） */
   initiatorName?: string
+  initiatorNickname?: string
+  initiatorAvatar?: string | null
   groupDate?: string
   timeSlotId?: number
   timeSlotName?: string

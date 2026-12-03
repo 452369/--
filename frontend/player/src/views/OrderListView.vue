@@ -1,6 +1,6 @@
 <!-- 我的订单：状态 Tab + 订单卡片 + 去支付/取消/评价 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api'
 import type { OrderQuery, OrderVO } from '@/api/types'
@@ -21,6 +21,16 @@ const tabs = [
 
 const activeTab = ref<string>(String(route.query.status ?? 'ALL'))
 const acting = ref<number>(0)
+
+/** 每秒递增的时间戳：驱动待支付订单的剩余支付时间实时刷新 */
+const now = ref(Date.now())
+let tickTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  tickTimer = setInterval(() => { now.value = Date.now() }, 1000)
+})
+onUnmounted(() => {
+  if (tickTimer) clearInterval(tickTimer)
+})
 
 const paging = usePagedList<OrderVO>((params) => orderApi.page(params as unknown as OrderQuery), {
   pageSize: 10,
@@ -124,7 +134,7 @@ watch(activeTab, () => {
               </div>
               <div class="order-card__amount">
                 <span class="order-card__pay num">{{ formatMoney(item.payAmount) }}</span>
-                <span v-if="item.status === 'PENDING_PAY'" class="order-card__remain">{{ remainText(item.expireAt) }}</span>
+                <span v-if="item.status === 'PENDING_PAY'" class="order-card__remain">{{ remainText(item.expireAt, now) }}</span>
               </div>
             </div>
 

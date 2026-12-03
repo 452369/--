@@ -87,9 +87,12 @@ export interface CountdownParts {
 }
 
 /** 倒计时拆解（截止时间早于当前 -> ended） */
-export function countdownParts(target: string | number | Date | null | undefined): CountdownParts {
+export function countdownParts(
+  target: string | number | Date | null | undefined,
+  now: number = Date.now()
+): CountdownParts {
   const end = target ? dayjs(target).valueOf() : 0
-  const rest = end - Date.now()
+  const rest = end - now
   if (!end || rest <= 0) {
     return { days: 0, hours: 0, minutes: 0, seconds: 0, ended: true, text: '已结束' }
   }
@@ -123,8 +126,8 @@ export function nextDays(count = 7): DayOption[] {
 }
 
 /** 拼局/订单倒计时文案：剩 2小时18分 */
-export function remainText(target?: string | number | null): string {
-  const parts = countdownParts(target ?? null)
+export function remainText(target?: string | number | null, now?: number): string {
+  const parts = countdownParts(target ?? null, now)
   if (parts.ended) return '已结束'
   if (parts.days > 0) return `剩 ${parts.days}天${parts.hours}小时`
   if (parts.hours > 0) return `剩 ${parts.hours}小时${parts.minutes}分`

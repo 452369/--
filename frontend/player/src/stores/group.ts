@@ -23,7 +23,10 @@ export const useGroupStore = defineStore('group', () => {
     try {
       const data = await groupApi.detail(id)
       detail.value = data
+      // 以服务端实时结果为准同步本地标记：超时被踢/已退出时 joined=false，要清掉本地缓存，
+      // 否则详情页会一直显示「退出拼局」（本地缓存永不自动清除）。
       if (data?.joined || data?.joinedFlag) markJoined(data.id)
+      else joinedIds.value = joinedIds.value.filter((item) => item !== Number(data?.id ?? id))
       return data
     } finally {
       detailLoading.value = false
