@@ -20,6 +20,7 @@ import com.jubensha.store.order.enums.OrderStatus;
 import com.jubensha.store.order.mapper.OrderMapper;
 import com.jubensha.store.order.statemachine.OrderStateMachine;
 import com.jubensha.store.order.mapper.RefundRequestMapper;
+import com.jubensha.store.order.vo.RefundEstimateVO;
 import com.jubensha.store.order.vo.RefundRequestVO;
 import com.jubensha.store.script.entity.Script;
 import com.jubensha.store.script.mapper.ScriptMapper;
@@ -54,6 +55,37 @@ public class RefundRequestService {
     private final SysUserMapper sysUserMapper;
     private final ScriptMapper scriptMapper;
     private final OrderStateMachine orderStateMachine;
+
+    /** 退款试算：用户在申请弹窗里看到的精确退款金额，与实际审核时口径一致 */
+    public RefundEstimateVO estimateFor(Long orderId, Long userId) {
+        Order order = orderService.require(orderId);
+        if (!Objects.equals(order.getUserId(), userId)) {
+            throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);
+        }
+        RefundEstimateVO vo = new RefundEstimateVO();
+        BigDecimal paid = MoneyUtils.nullToZero(order.getPaidAmount());
+        BigDecimal refunded = MoneyUtils.nullToZero(order.getRefundAmount());
+        BigDecimal refundable = MoneyUtils.subtract(paid, refunded);
+        int freeHours = configService.getInt("order.cancel.free.hours", 24);
+        BigDecimal feeRate = configService.getDecimal("order.cancel.fee.rate", new BigDecimal("0.30"));
+        LocalDateTime sessionStart = order.getSessionStartTime();
+        Long hoursToSession = null;
+        boolean chargeFee = false;
+        if (sessionStart != null) {
+            long minutes = java.time.Duration.between(LocalDateTime.now(), sessionStart).toMinutes();
+            hoursToSession = Math.max(0, minutes / 60);
+            chargeFee = minutes < freeHours * 60L;
+        }
+        BigDecimal fee = chargeFee ? MoneyUtils.min(MoneyUtils.multiply(refundable, feeRate), refundable) : BigDecimal.ZERO;
+        vo.setRefundable(refundable);
+        vo.setFee(fee);
+        vo.setActualRefund(MoneyUtils.subtract(refundable, fee));
+        vo.setFeeRate(feeRate);
+        vo.setFreeHours(freeHours);
+        vo.setHoursToSession(hoursToSession);
+        vo.setChargeFee(chargeFee);
+        return vo;
+    }
 
     /** 用户提交退款申请；返回刚创建的申请单 */
     @Transactional(rollbackFor = Exception.class)

@@ -29,6 +29,13 @@ public class RefundRequestController {
 
     private final RefundRequestService service;
 
+    @Operation(summary = "退款试算", description = "申请前展示精确的可退金额、违约金、实退金额，与审核口径一致")
+    @GetMapping("/orders/{orderId}/estimate")
+    public Result<com.jubensha.store.order.vo.RefundEstimateVO> estimate(@PathVariable Long orderId,
+                                                                        @CurrentUser LoginUser loginUser) {
+        return Result.success(service.estimateFor(orderId, loginUser.getUserId()));
+    }
+
     @Operation(summary = "申请退款", description = "玩家自助申请，生成待审申请单；订单名额在审核通过前不释放")
     @PostMapping("/orders/{orderId}")
     @PreAuthorize("hasAuthority('order:refund:apply')")

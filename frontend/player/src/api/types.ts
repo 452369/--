@@ -325,6 +325,17 @@ export interface PaymentRecordVO {
   createdAt?: string
 }
 
+/** 退款试算（申请前展示，与审核口径一致） */
+export interface RefundEstimateVO {
+  refundable?: number | string
+  fee?: number | string
+  actualRefund?: number | string
+  feeRate?: number | string
+  freeHours?: number
+  hoursToSession?: number | null
+  chargeFee?: boolean
+}
+
 /** 退款申请单（用户申请 -> 门店审核） */
 export interface RefundRequestVO {
   id: number

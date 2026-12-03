@@ -3,7 +3,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api'
-import type { OrderVO, PaymentRecordVO, RefundRequestVO } from '@/api/types'
+import type { OrderVO, PaymentRecordVO, RefundEstimateVO, RefundRequestVO } from '@/api/types'
 import { useOrderStore } from '@/stores/order'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, remainText, toNum } from '@/utils/format'
@@ -141,14 +141,8 @@ const refundReason = ref('')
 const refundPending = ref<RefundRequestVO | null>(null)
 const refundReasons = ['临时有事，无法到场', '时间冲突，另有安排', '身体不适', '其他原因']
 
-/** 距开场小时数，用于展示违约金规则 */
-const hoursToSession = computed(() => {
-  if (!detail.value?.sessionStartTime) return null
-  const diff = new Date(detail.value.sessionStartTime).getTime() - Date.now()
-  return diff > 0 ? Math.floor(diff / 3600000) : 0
-})
-/** 免费取消窗口（小时），与后端 sys_config.order.cancel.free.hours 默认一致 */
-const FREE_HOURS = 24
+/** 退款试算：由后端按 sys_config 实时计算，与门店审核口径完全一致 */
+const refundEstimate = ref<RefundEstimateVO | null>(null)
 
 async function openRefund(): Promise<void> {
   if (!userStore.isLogin) {
@@ -156,8 +150,14 @@ async function openRefund(): Promise<void> {
     return
   }
   refundReason.value = ''
+  refundEstimate.value = null
   try {
-    refundPending.value = await orderApi.pendingRefund(orderId.value)
+    const [pending, estimate] = await Promise.all([
+      orderApi.pendingRefund(orderId.value),
+      orderApi.estimateRefund(orderId.value),
+    ])
+    refundPending.value = pending
+    refundEstimate.value = estimate
   } catch {
     refundPending.value = null
   }
@@ -419,16 +419,21 @@ onMounted(() => {
       <div class="refund-sheet">
         <h3 class="refund-sheet__title serif">申请退款</h3>
         <div class="refund-sheet__info">
-          <p>{{ detail?.scriptName || '剧本' }} · {{ formatMoney(detail?.payAmount) }}</p>
-          <p class="refund-sheet__rule">
-            <template v-if="hoursToSession !== null && hoursToSession > FREE_HOURS">
-              距开场超过 {{ FREE_HOURS }} 小时，可全额退款
-            </template>
-            <template v-else-if="hoursToSession !== null">
-              距开场不足 {{ FREE_HOURS }} 小时，将按规则收取违约金（约 30%）
-            </template>
-            <template v-else>场次已开场，请联系门店处理</template>
-          </p>
+          <p>{{ detail?.scriptName || '剧本' }} · 实付 {{ formatMoney(detail?.paidAmount) }}</p>
+          <template v-if="refundEstimate">
+            <p v-if="refundEstimate.chargeFee" class="refund-sheet__rule refund-sheet__rule--warn">
+              距开场不足 {{ refundEstimate.freeHours }} 小时，需收取违约金（{{ Math.round(toNum(refundEstimate.feeRate) * 100) }}%）
+            </p>
+            <p v-else class="refund-sheet__rule">
+              距开场超过 {{ refundEstimate.freeHours }} 小时，免违约金
+            </p>
+            <div class="refund-sheet__calc">
+              <span>可退金额 {{ formatMoney(refundEstimate.refundable) }}</span>
+              <span v-if="refundEstimate.chargeFee" class="refund-sheet__fee">− 违约金 {{ formatMoney(refundEstimate.fee) }}</span>
+              <strong>预计实退 {{ formatMoney(refundEstimate.actualRefund) }}</strong>
+            </div>
+          </template>
+          <p v-else class="refund-sheet__rule">场次已开场或不可退，请联系门店处理</p>
         </div>
         <p class="refund-sheet__label">退款原因</p>
         <van-radio-group v-model="refundReason" class="refund-sheet__reasons">
@@ -805,6 +810,27 @@ onMounted(() => {
   background: var(--c-bg-elevated);
   font-size: var(--fs-sm);
   line-height: 1.7;
+}
+.refund-sheet__rule--warn {
+  color: var(--c-warning);
+}
+.refund-sheet__calc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
+  border-top: 1px dashed var(--c-border);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+.refund-sheet__fee {
+  color: var(--c-warning);
+}
+.refund-sheet__calc strong {
+  margin-top: 2px;
+  font-size: var(--fs-md);
+  color: var(--c-accent);
 }
 .refund-sheet__rule {
   margin: var(--sp-1) 0 0;

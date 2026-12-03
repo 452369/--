@@ -9,6 +9,7 @@ import type {
   PageResult,
   PayParams,
   PaymentRecordVO,
+  RefundEstimateVO,
   RefundRequestVO,
 } from '../types'
 
@@ -25,6 +26,8 @@ export const orderApi = {
   pay: (id: number | string, data: PayParams) => post<OrderVO>(`/orders/${id}/pay`, data, { idemKey: true }),
   /** 取消订单 */
   cancel: (id: number | string, reason?: string) => post<void>(`/orders/${id}/cancel`, { reason }),
+  /** 退款试算：申请前获取精确的可退金额/违约金/实退金额 */
+  estimateRefund: (id: number | string) => get<RefundEstimateVO>(`/refund-requests/orders/${id}/estimate`),
   /** 退款申请（提交后需门店审核，不再立即退款） */
   applyRefund: (id: number | string, reason: string) =>
     post<RefundRequestVO>(`/refund-requests/orders/${id}`, { reason }, { idemKey: true }),
