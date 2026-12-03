@@ -8,6 +8,7 @@
  */
 import { reactive, ref } from 'vue'
 import type { PageResult } from '@/api/types'
+import { dateRangeToParams } from '@/utils/format'
 
 export interface PagedTableOptions {
   /** 请求函数：接收合并后的查询参数（可直接透传给 api 层函数） */
@@ -44,6 +45,11 @@ export function usePagedTable(options: PagedTableOptions) {
       const value = filters[key]
       if (value === '' || value === null || value === undefined) return
       if (Array.isArray(value) && value.length === 0) return
+      // 日期区间控件返回 [start, end]，后端统一认 startDate / endDate
+      if (key === 'dateRange') {
+        Object.assign(params, dateRangeToParams(value))
+        return
+      }
       params[key] = value
     })
     return params

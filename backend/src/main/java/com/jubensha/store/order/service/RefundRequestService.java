@@ -22,6 +22,7 @@ import com.jubensha.store.order.statemachine.OrderStateMachine;
 import com.jubensha.store.order.mapper.RefundRequestMapper;
 import com.jubensha.store.order.vo.RefundEstimateVO;
 import com.jubensha.store.order.vo.RefundRequestVO;
+import com.jubensha.store.group.service.GroupRefundSeatService;
 import com.jubensha.store.script.entity.Script;
 import com.jubensha.store.script.mapper.ScriptMapper;
 import com.jubensha.store.system.service.SystemConfigService;
@@ -55,6 +56,7 @@ public class RefundRequestService {
     private final SysUserMapper sysUserMapper;
     private final ScriptMapper scriptMapper;
     private final OrderStateMachine orderStateMachine;
+    private final GroupRefundSeatService groupRefundSeatService;
 
     /** 退款试算：用户在申请弹窗里看到的精确退款金额，与实际审核时口径一致 */
     public RefundEstimateVO estimateFor(Long orderId, Long userId) {
@@ -120,9 +122,10 @@ public class RefundRequestService {
         request.setFee(estimate[1]);
         request.setStatus(RefundStatus.PENDING.name());
         requestMapper.insert(request);
-        // 订单进入「退款中」，售后列表可见；名额暂不释放
+        // 订单进入「退款中」，售后列表可见；同时视为退出拼局，立即释放名额给别人
         order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND_APPLY));
         orderMapper.updateById(order);
+        groupRefundSeatService.releaseOnApply(orderId);
         return toVo(request);
     }
 
@@ -141,11 +144,12 @@ public class RefundRequestService {
         }
         request.setStatus(RefundStatus.CANCELLED.name());
         requestMapper.updateById(request);
-        // 订单从「退款中」回到「已支付」，用户可正常使用或重新申请
+        // 订单从「退款中」回到「已支付」，恢复拼局名额
         Order order = orderMapper.selectById(request.getOrderId());
         if (order != null && order.getStatus() == OrderStatus.REFUNDING) {
             order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND_REJECT));
             orderMapper.updateById(order);
+            groupRefundSeatService.restoreOnReject(order.getId());
         }
     }
 
@@ -167,13 +171,16 @@ public class RefundRequestService {
             RefundDTO refundDto = new RefundDTO();
             refundDto.setReason(request.getReason());
             orderService.refund(request.getOrderId(), refundDto, operatorId, true, true);
+            // 名额已在申请时释放，这里把成员转终态 REFUNDED
+            groupRefundSeatService.finalizeOnRefund(order.getGroupId(), order.getUserId());
             request.setStatus(RefundStatus.APPROVED.name());
         } else {
             request.setStatus(RefundStatus.REJECTED.name());
-            // 拒绝：订单从「退款中」回到「已支付」
+            // 拒绝：订单从「退款中」回到「已支付」，恢复拼局名额
             if (order != null && order.getStatus() == OrderStatus.REFUNDING) {
                 order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND_REJECT));
                 orderMapper.updateById(order);
+                groupRefundSeatService.restoreOnReject(order.getId());
             }
         }
         request.setReviewBy(operatorId);

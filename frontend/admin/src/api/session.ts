@@ -121,5 +121,6 @@ export function finishSession(id: number | string): Promise<void> {
 }
 
 export function cancelSession(id: number | string, reason: string): Promise<void> {
-  return post<void>(`/sessions/${id}/cancel`, { reason })
+  // 后端 cancel 接口用 @RequestParam 接收 reason，必须放在 query 而不是 body
+  return post<void>(`/sessions/${id}/cancel`, undefined, { params: { reason } })
 }

@@ -176,9 +176,13 @@ async function submitRefund(): Promise<void> {
   const est = refundEstimate.value
   const actual = est ? formatMoney(est.actualRefund) : ''
   const feeTip = est && toNum(est.fee) > 0 ? `，其中扣除违约金 ${formatMoney(est.fee)}` : ''
+  // 拼局订单：申请退款即视为退出拼局，名额立即释放给别人，审核期间不可再次加入
+  const groupTip = detail.value?.groupId
+    ? '该订单属于拼局，提交后你将立即退出当前拼局并释放名额给其他玩家；审核期间不可再次加入该局。'
+    : ''
   const ok = await confirm({
     title: '确认退款申请',
-    message: `确认提交退款申请吗？预计实退 ${actual}${feeTip}。提交后需门店审核，审核通过才会退款。`,
+    message: `确认提交退款申请吗？预计实退 ${actual}${feeTip}。提交后需门店审核，审核通过才会退款。${groupTip}`,
     confirmText: '确认提交',
   })
   if (!ok) return
@@ -451,7 +455,7 @@ onMounted(() => {
         <van-radio-group v-model="refundReason" class="refund-sheet__reasons">
           <van-radio v-for="r in refundReasons" :key="r" :name="r">{{ r }}</van-radio>
         </van-radio-group>
-        <p class="refund-sheet__hint">提交后需门店审核，审核通过才会退款；审核期间名额不释放。</p>
+        <p class="refund-sheet__hint">提交后需门店审核，审核通过才会退款；拼局订单提交后将立即退出当前拼局并释放名额。</p>
         <p v-if="detail?.groupId" class="refund-sheet__hint refund-sheet__hint--warn">
           <van-icon name="info-o" size="12" />
           如果你是该拼局的发起人：退款成功后将自动把发起人转让给其他成员（优先已支付者）；若无人接手，拼局将解散。

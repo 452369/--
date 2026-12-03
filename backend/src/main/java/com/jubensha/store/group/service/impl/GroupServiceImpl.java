@@ -1,6 +1,7 @@
 package com.jubensha.store.group.service.impl;
 
 import com.jubensha.store.group.service.GroupService;
+import com.jubensha.store.group.service.GroupRefundSeatService;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -86,6 +87,7 @@ public class GroupServiceImpl implements GroupService {
     private final SessionTimeResolver timeResolver;
     private final GroupStateMachine groupStateMachine;
     private final DistributedLock distributedLock;
+    private final GroupRefundSeatService refundSeatService;
 
     // ==================== 发起拼局 ====================
 
@@ -199,7 +201,8 @@ public class GroupServiceImpl implements GroupService {
         }
         List<GroupMember> all = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                 .in(GroupMember::getGroupId, groupIds)
-                .notIn(GroupMember::getStatus, GroupMemberStatus.QUIT, GroupMemberStatus.REFUNDED, GroupMemberStatus.EXPIRED)
+                .notIn(GroupMember::getStatus, GroupMemberStatus.QUIT, GroupMemberStatus.REFUNDED,
+                        GroupMemberStatus.REFUNDING, GroupMemberStatus.EXPIRED)
                 .orderByAsc(GroupMember::getMemberRole, GroupMember::getJoinedAt));
         if (all.isEmpty()) {
             return Map.of();
@@ -262,8 +265,9 @@ public class GroupServiceImpl implements GroupService {
                         .stream().collect(Collectors.toMap(SysUser::getId, Function.identity(), (a, b) -> a));
         List<GroupMemberVO> memberVos = new ArrayList<>();
         for (GroupMember member : members) {
-            // 已退出 / 已退款成员不在成员列表展示
+            // 已退出 / 已退款 / 退款中的成员不在成员列表展示
             if (member.getStatus() == GroupMemberStatus.QUIT || member.getStatus() == GroupMemberStatus.REFUNDED
+                    || member.getStatus() == GroupMemberStatus.REFUNDING
                     || member.getStatus() == GroupMemberStatus.EXPIRED) {
                 continue;
             }
@@ -273,6 +277,7 @@ public class GroupServiceImpl implements GroupService {
             }
         }
         vo.setMembers(memberVos);
+        vo.setRefunding(refundSeatService.isRefunding(id, userId));
         fillRoomNames(List.of(vo));
         return vo;
     }
@@ -301,9 +306,15 @@ public class GroupServiceImpl implements GroupService {
                 .eq(GroupMember::getGroupId, groupId)
                 .eq(GroupMember::getUserId, userId)
                 .last("limit 1"));
-        if (existing != null && existing.getStatus() != null && existing.getStatus().occupied()) {
-            // 仍占用名额（待支付/已报名/已支付）→ 拒绝重复报名
-            throw new BizException(ErrorCode.GROUP_ALREADY_JOINED);
+        if (existing != null) {
+            // 退款审核中（已让出名额）不允许再次加入该局，否则会让已付款的人重新占位
+            if (existing.getStatus() == GroupMemberStatus.REFUNDING) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "退款申请审核中，暂不可再次加入该拼局");
+            }
+            if (existing.getStatus() != null && existing.getStatus().occupied()) {
+                // 仍占用名额（待支付/已报名/已支付）→ 拒绝重复报名
+                throw new BizException(ErrorCode.GROUP_ALREADY_JOINED);
+            }
         }
         assertUserTimeFree(userId, group);
 
@@ -763,11 +774,13 @@ public class GroupServiceImpl implements GroupService {
         GroupMember member = groupMemberMapper.selectOne(Wrappers.<GroupMember>lambdaQuery()
                 .eq(GroupMember::getGroupId, event.getGroupId())
                 .eq(GroupMember::getUserId, event.getUserId())
-                .in(GroupMember::getStatus, GroupMemberStatus.RESERVED, GroupMemberStatus.JOINED,
-                        GroupMemberStatus.PAID)
                 .last("limit 1"));
-        // 成员已退出/已释放，或订单不是该成员当前绑定的那一单 → 不处理，避免重复扣减名额
-        if (member == null
+        // 退款申请已在申请阶段释放名额并把成员改为 REFUNDING，这里只转终态，避免重复扣减
+        if (event.isRefund() && member != null && member.getStatus() == GroupMemberStatus.REFUNDING) {
+            refundSeatService.finalizeOnRefund(event.getGroupId(), event.getUserId());
+            return;
+        }
+        if (member == null || member.getStatus() == null || !member.getStatus().occupied()
                 || (member.getOrderId() != null && event.getOrderId() != null
                 && !member.getOrderId().equals(event.getOrderId()))) {
             return;

@@ -13,6 +13,8 @@ public enum GroupMemberStatus implements CodeEnum<String> {
     RESERVED("RESERVED", "待支付"),
     JOINED("JOINED", "已报名"),
     PAID("PAID", "已支付"),
+    /** 已申请退款：视为退出拼局，名额已释放；审核中，不允许再次加入 */
+    REFUNDING("REFUNDING", "退款中"),
     /** 支付超时被释放，名额已归还 */
     EXPIRED("EXPIRED", "已超时"),
     QUIT("QUIT", "已退出"),

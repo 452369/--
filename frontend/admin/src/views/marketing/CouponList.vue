@@ -80,8 +80,8 @@
 
         <template v-else-if="column.key === 'scope'">
           <a-tag v-if="record.scopeType === 'ALL'" color="purple">全场通用</a-tag>
-          <a-tag v-else-if="record.scopeType === 'CATEGORY'">指定题材：{{ record.scopeIds || '—' }}</a-tag>
-          <a-tag v-else>指定剧本：{{ record.scopeIds || '—' }}</a-tag>
+          <a-tag v-else-if="record.scopeType === 'CATEGORY'">指定题材：{{ formatScopeIds(record.scopeIds) }}</a-tag>
+          <a-tag v-else>指定剧本：{{ formatScopeIds(record.scopeIds) }}</a-tag>
           <a-tag :color="record.stackable ? 'green' : 'default'">
             {{ record.stackable ? '可叠加折扣' : '不可叠加' }}
           </a-tag>
@@ -299,7 +299,7 @@ const columns = [
   { title: '使用门槛', key: 'thresholdAmount', dataIndex: 'thresholdAmount', width: 120, align: 'right', sorter: true, exportText: (r: CouponItem) => String(r.thresholdAmount) },
   { title: '发放进度', key: 'issued', dataIndex: 'issuedCount', width: 160, sorter: true },
   { title: '有效期', key: 'valid', width: 200 },
-  { title: '适用范围', key: 'scope', width: 260, exportText: (r: CouponItem) => `${r.scopeType}:${r.scopeIds ?? ''}` },
+  { title: '适用范围', key: 'scope', width: 260, exportText: (r: CouponItem) => `${r.scopeType}:${formatScopeIds(r.scopeIds)}` },
   { title: '状态', key: 'status', dataIndex: 'status', width: 100, exportText: (r: CouponItem) => (r.status === 1 ? '发放中' : '停发') },
   { title: '操作', key: 'action', width: 140, fixed: 'right', hideInExport: true, hideInSetting: true }
 ]
@@ -309,6 +309,10 @@ function issuePercent(record: CouponItem): number {
   return Math.min(100, Math.round((record.issuedCount / record.totalCount) * 100))
 }
 
+function formatScopeIds(value: CouponItem['scopeIds']): string {
+  return Array.isArray(value) ? value.join(',') : String(value ?? '')
+}
+
 /* ---------------------- 表单 ---------------------- */
 const formOpen = ref(false)
 const submitting = ref(false)
@@ -316,7 +320,10 @@ const formRef = ref<any>(null)
 
 const typeOptions = statusOptions('couponType')
 
-const form = reactive<Partial<CouponItem>>({
+/** 表单里的 scopeIds 用逗号分隔字符串绑定输入框，提交时再拆成数组 */
+type CouponForm = Omit<Partial<CouponItem>, 'scopeIds'> & { scopeIds: string }
+
+const form = reactive<CouponForm>({
   id: undefined,
   name: '',
   couponType: 'FULL_REDUCE',
@@ -351,7 +358,11 @@ const formRules = {
 
 function openForm(record?: CouponItem): void {
   if (record) {
-    Object.assign(form, { ...record })
+    Object.assign(form, {
+      ...record,
+      // 后端返回数组，输入框绑定字符串
+      scopeIds: Array.isArray(record.scopeIds) ? record.scopeIds.join(',') : (record.scopeIds ?? '')
+    })
   } else {
     Object.assign(form, {
       id: undefined,
@@ -385,11 +396,19 @@ async function onSubmit(): Promise<void> {
   }
   submitting.value = true
   try {
+    // 输入框是逗号分隔字符串，后端 CouponSaveDTO.scopeIds 是 List<String>
+    const payload = {
+      ...form,
+      scopeIds: String(form.scopeIds ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+    }
     if (form.id) {
-      await updateCoupon(form.id, form)
+      await updateCoupon(form.id, payload)
       toast.success('保存成功')
     } else {
-      await createCoupon(form)
+      await createCoupon(payload)
       toast.success('创建成功')
     }
     formOpen.value = false

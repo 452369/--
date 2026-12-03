@@ -284,7 +284,7 @@ const cellMap = computed<Record<string, ScheduleItem>>(() => {
   return map
 })
 
-async function load(): Promise<void> {
+async function load(preserveConflict = false): Promise<void> {
   loading.value = true
   errorMsg.value = ''
   try {
@@ -299,9 +299,11 @@ async function load(): Promise<void> {
     ])
     dms.value = dmRes.records ?? []
     schedules.value = scheduleRes.records ?? []
-    // 刷新后清除历史冲突标记
-    conflictCells.value = []
-    conflictMessage.value = ''
+    // 刷新后清除历史冲突标记（批量排班提交时保留本次冲突结果）
+    if (!preserveConflict) {
+      conflictCells.value = []
+      conflictMessage.value = ''
+    }
   } catch (e) {
     dms.value = []
     schedules.value = []
@@ -501,7 +503,7 @@ async function onBatchSubmit(): Promise<void> {
     }
     if (success) toast.success(`成功排班 ${success} 条`)
     if (!conflicts.length) batchOpen.value = false
-    await load()
+    await load(conflicts.length > 0)
   } catch {
     /* 拦截器已提示 */
   } finally {

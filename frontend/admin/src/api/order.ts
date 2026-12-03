@@ -86,7 +86,8 @@ export function getOrder(id: number | string): Promise<OrderItem> {
 }
 
 export function cancelOrder(id: number | string, reason: string): Promise<void> {
-  return post<void>(`/orders/${id}/cancel`, { reason })
+  // 后端 cancel 接口用 @RequestParam 接收 reason，必须放在 query 而不是 body
+  return post<void>(`/orders/${id}/cancel`, undefined, { params: { reason } })
 }
 
 export function refundOrder(

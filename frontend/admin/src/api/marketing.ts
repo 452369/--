@@ -18,7 +18,8 @@ export interface CouponItem {
   endAt?: string | null
   validDays?: number | null
   scopeType: string
-  scopeIds?: string | null
+  /** 后端是 List<String>，创建/编辑时必须传数组 */
+  scopeIds?: string[] | null
   stackable: number
   description?: string | null
   status: number

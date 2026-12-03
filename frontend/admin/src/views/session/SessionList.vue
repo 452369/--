@@ -176,6 +176,16 @@
         </a-form-item>
         <a-row :gutter="16">
           <a-col :span="12">
+            <a-form-item label="联系人姓名" name="contactName">
+              <a-input v-model:value="createForm.contactName" placeholder="散客订单联系人" allow-clear />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="联系人手机号" name="contactPhone">
+              <a-input v-model:value="createForm.contactPhone" placeholder="11 位手机号" allow-clear />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
             <a-form-item label="场次日期" name="sessionDate">
               <a-date-picker v-model:value="createForm.sessionDate" value-format="YYYY-MM-DD" style="width: 100%" />
             </a-form-item>
@@ -320,7 +330,7 @@ import { pageDms } from '@/api/dm'
 import { pageScripts, type ScriptItem } from '@/api/script'
 import { formatDate as fmtDate, formatDateTime, formatTime } from '@/utils/format'
 import { statusOptions } from '@/constants/status'
-import { ROOMS, TIME_SLOTS, buildEndTime, buildStartTime, roomName, slotName } from '@/constants/resources'
+import { ROOMS, TIME_SLOTS, roomName, slotName } from '@/constants/resources'
 import { CHART_COLORS } from '@/constants/chart'
 import { confirmModal, toast } from '@/utils/feedback'
 import { BizError } from '@/api/request'
@@ -508,6 +518,8 @@ const createFormRef = ref<any>(null)
 
 const createForm = reactive({
   scriptId: undefined as number | undefined,
+  contactName: '',
+  contactPhone: '',
   sessionDate: dayjs().format('YYYY-MM-DD'),
   timeSlotId: 2,
   roomId: undefined as number | undefined,
@@ -517,6 +529,11 @@ const createForm = reactive({
 
 const createRules = {
   scriptId: [{ required: true, message: '请选择剧本', trigger: 'change' }],
+  contactName: [{ required: true, message: '请填写联系人姓名', trigger: 'blur' }],
+  contactPhone: [
+    { required: true, message: '请填写联系人手机号', trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确', trigger: 'blur' }
+  ],
   sessionDate: [{ required: true, message: '请选择场次日期', trigger: 'change' }],
   timeSlotId: [{ required: true, message: '请选择营业时段', trigger: 'change' }],
   seatTotal: [{ required: true, message: '请输入总座位数', trigger: 'change' }]
@@ -524,6 +541,8 @@ const createRules = {
 
 function openCreate(): void {
   createForm.scriptId = undefined
+  createForm.contactName = ''
+  createForm.contactPhone = ''
   createForm.sessionDate = dayjs().format('YYYY-MM-DD')
   createForm.timeSlotId = 2
   createForm.roomId = undefined
@@ -550,8 +569,9 @@ async function onCreateSubmit(): Promise<void> {
       ...createForm,
       // 后端 SessionCreateDTO 用 playerCount 作为开台座位数
       playerCount: createForm.seatTotal,
-      startTime: buildStartTime(createForm.sessionDate, createForm.timeSlotId),
-      endTime: buildEndTime(createForm.sessionDate, createForm.timeSlotId)
+      // 后端 SessionCreateDTO 不识别 startTime/endTime，时段由服务端按剧本时长推导
+      contactName: createForm.contactName.trim(),
+      contactPhone: createForm.contactPhone.trim()
     })
     toast.success('开台成功')
     createOpen.value = false

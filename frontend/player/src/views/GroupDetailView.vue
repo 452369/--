@@ -25,6 +25,8 @@ const detail = computed(() => groupStore.detail)
 const need = computed(() => Math.max(1, toNum(detail.value?.needPlayers, 6)))
 const current = computed(() => toNum(detail.value?.currentPlayers))
 const paid = computed(() => toNum(detail.value?.paidPlayers))
+/** 当前用户退款申请审核中：已让出名额，不允许再次加入 */
+const refunding = computed(() => Boolean(detail.value?.refunding))
 const paidPercent = computed(() => Math.min(100, Math.round((paid.value / need.value) * 100)))
 const percent = computed(() => Math.min(100, Math.round((current.value / need.value) * 100)))
 const remaining = computed(() => Math.max(0, need.value - current.value))
@@ -78,7 +80,7 @@ const memberList = computed(() => {
   }))
 })
 
-const canJoin = computed(() => isWaiting.value && remaining.value > 0 && !joined.value && !acting.value)
+const canJoin = computed(() => isWaiting.value && remaining.value > 0 && !joined.value && !refunding.value && !acting.value)
 /** 非招募中的状态文案，避免已解散的局还显示报名/退出/进度 */
 const closedText = computed(() => {
   switch (String(detail.value?.status)) {
@@ -348,6 +350,7 @@ onMounted(() => {
           <van-button v-if="myUnpaid && myOrderId" round type="primary" block @click="goPay">
             去支付 {{ formatMoney(payAmount) }}
           </van-button>
+          <van-button v-else-if="refunding" round plain block disabled>退款审核中，已让出名额</van-button>
           <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">加入拼局</van-button>
           <van-button v-else-if="myPaid && myOrderId" round plain block @click="goRefund">申请退款</van-button>
           <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>

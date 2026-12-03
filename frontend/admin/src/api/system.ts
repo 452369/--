@@ -92,7 +92,8 @@ export function updateUserStatus(id: number | string, status: number): Promise<v
 }
 
 export function assignUserRoles(id: number | string, roleIds: number[]): Promise<void> {
-  return put<void>(`/users/${id}/roles`, { roleIds })
+  // 后端 @RequestBody List<Long> roleIds，请求体必须是裸数组
+  return put<void>(`/users/${id}/roles`, roleIds)
 }
 
 export function listRoles(): Promise<RoleItem[]> {

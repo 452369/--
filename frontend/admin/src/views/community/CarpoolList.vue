@@ -57,7 +57,7 @@
             <a-dropdown>
               <a-button v-perm="'community:audit'" type="link" size="small">改状态 <DownOutlined /></a-button>
               <template #overlay>
-                <a-menu @click="statusHandler(record)">
+                <a-menu @click="handleStatusClick(record, $event)">
                   <a-menu-item key="RECRUITING">恢复招募中</a-menu-item>
                   <a-menu-item key="FULL">标记已满员</a-menu-item>
                   <a-menu-item key="CLOSED">关闭帖子</a-menu-item>
@@ -198,10 +198,9 @@ async function onDelete(record: CarpoolItem): Promise<void> {
   }
 }
 
-function statusHandler(record: CarpoolItem) {
-  return (info: { key: string | number }) => {
-    void changeStatus(record, String(info.key))
-  }
+function handleStatusClick(record: CarpoolItem, info: unknown): void {
+  const key = (info as { key?: string | number })?.key
+  if (key != null) void changeStatus(record, String(key))
 }
 
 async function changeStatus(record: CarpoolItem, status: string): Promise<void> {

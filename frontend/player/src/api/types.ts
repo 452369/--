@@ -206,6 +206,8 @@ export interface GroupVO {
   /** 当前用户是否已报名 */
   joined?: boolean
   joinedFlag?: boolean
+  /** 当前用户正在申请退款：已让出名额，审核期间不可再次加入 */
+  refunding?: boolean
   isInitiator?: boolean
   /** 当前用户在该拼局下的订单（用于直接跳支付） */
   myOrderId?: number | null

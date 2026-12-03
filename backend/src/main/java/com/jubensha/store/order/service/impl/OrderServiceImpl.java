@@ -748,6 +748,12 @@ public class OrderServiceImpl implements OrderService {
         if (!order.getStatus().paid()) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "仅已支付订单可退款");
         }
+        // 玩家自助退款已下线：统一走 POST /refund-requests（提交申请 -> 门店审核 -> 系统退款）。
+        // 本接口仅保留给门店/客服（staff=true）与审核通过路径（RefundRequestService.review 调用），
+        // 防止玩家绕过审核直接退款。玩家调用时给明确引导。
+        if (!staff) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "请通过订单页的「申请退款」提交退款申请");
+        }
         BigDecimal paid = MoneyUtils.nullToZero(order.getPaidAmount());
         BigDecimal refunded = MoneyUtils.nullToZero(order.getRefundAmount());
         BigDecimal refundable = MoneyUtils.subtract(paid, refunded);

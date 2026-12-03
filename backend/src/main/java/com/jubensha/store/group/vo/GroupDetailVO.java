@@ -28,4 +28,6 @@ public class GroupDetailVO extends GroupVO implements Serializable {
     private LocalDateTime lockedAt;
     /** 当前用户对应的订单 ID（用于直接跳转支付） */
     private Long myOrderId;
+    /** 当前用户是否正在申请退款（已让出名额，审核中不可再次加入） */
+    private Boolean refunding;
 }
