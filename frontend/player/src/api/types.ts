@@ -167,6 +167,9 @@ export interface GroupVO {
   scriptName?: string
   scriptCover?: string | null
   scriptCategory?: string
+  /** 后端 GroupVO 实际返回的题材编码与名称 */
+  category?: string
+  categoryLabel?: string
   scriptDuration?: number
   initiatorId?: number
   /** 发起人昵称（后端字段名是 initiatorNickname，两种都兼容） */

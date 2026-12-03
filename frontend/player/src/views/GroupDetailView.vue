@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { GroupMemberVO } from '@/api/types'
+import { contactApi } from '@/api'
+import type { ContactVO, GroupMemberVO } from '@/api/types'
 import { useGroupStore } from '@/stores/group'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, toNum } from '@/utils/format'
@@ -17,6 +18,8 @@ const userStore = useUserStore()
 
 const groupId = computed(() => String(route.params.id ?? ''))
 const acting = ref(false)
+const contact = ref<ContactVO | null>(null)
+const contactOpen = ref(false)
 
 const detail = computed(() => groupStore.detail)
 const need = computed(() => Math.max(1, toNum(detail.value?.needPlayers, 6)))
@@ -91,6 +94,9 @@ async function load(): Promise<void> {
     await groupStore.fetchDetail(groupId.value)
   } catch {
     /* 错误已统一提示 */
+  }
+  if (!contact.value) {
+    contact.value = await contactApi.get().catch(() => null)
   }
 }
 
@@ -173,19 +179,78 @@ onMounted(() => {
 
 <template>
   <div class="group-detail page page--actionbar">
-    <NavBar title="拼局详情" />
+    <NavBar transparent :border="false" :placeholder="false" title="">
+      <template #title>
+        <span class="group-detail__nav-title serif ellipsis">{{ detail?.scriptName || '拼局详情' }}</span>
+      </template>
+    </NavBar>
 
     <SkeletonList v-if="groupStore.detailLoading && !detail" :count="2" variant="card" />
     <ErrorState v-else-if="!detail" message="拼局不存在或已解散" @retry="load" />
 
     <template v-else>
-      <header class="group-detail__hero hero">
-        <div class="glow-orb group-detail__orb" />
-        <div class="row--between">
-          <h1 class="group-detail__name serif ellipsis">{{ detail.scriptName || '拼局 #' + detail.id }}</h1>
-          <StatusTag kind="group" :value="detail.status" dot size="md" />
+      <header class="group-detail__hero">
+        <div class="group-detail__hero-bg">
+          <ScriptCover
+            :id="detail.scriptId"
+            :name="detail.scriptName"
+            :category="detail.category"
+            :src="detail.scriptCover"
+            width="100%"
+            height="100%"
+            radius="0"
+            :show-category="false"
+            :show-watermark="false"
+            size="lg"
+          />
         </div>
-        <p class="group-detail__no">拼局编号 {{ detail.groupNo || detail.id }}</p>
+        <div class="group-detail__hero-inner">
+          <ScriptCover
+            class="group-detail__poster"
+            :id="detail.scriptId"
+            :name="detail.scriptName"
+            :category="detail.category"
+            :src="detail.scriptCover"
+            :width="132"
+            size="lg"
+            radius="14px"
+            fit="contain"
+          />
+          <div class="group-detail__head">
+            <span class="group-detail__serial num">拼局档案 · NO. {{ String(detail.id).padStart(3, '0') }}</span>
+            <div class="row--between">
+              <h1 class="group-detail__name serif">{{ detail.scriptName || '拼局 #' + detail.id }}</h1>
+              <StatusTag kind="group" :value="detail.status" dot size="md" />
+            </div>
+            <p class="group-detail__author">
+              发起人 {{ detail.initiatorNickname || detail.initiatorName || '神秘玩家' }}
+              <span class="group-detail__sep">·</span>
+              {{ need }} 人本
+            </p>
+            <div class="group-detail__rate">
+              <van-icon name="star" size="13" />
+              <b class="num">{{ formatMoney(detail.pricePerPerson) }}</b>
+              <span class="num group-detail__rate-count">/ 人</span>
+            </div>
+            <div class="group-detail__tags">
+              <span v-if="detail.categoryLabel" class="group-detail__tag group-detail__tag--cat">{{ detail.categoryLabel }}</span>
+              <span v-if="detail.scriptDuration" class="group-detail__tag">约 {{ Math.round(detail.scriptDuration / 60) }} 小时</span>
+              <span class="group-detail__tag">{{ current }}/{{ need }} 已报名</span>
+            </div>
+
+            <button v-if="contact" class="group-detail__store" type="button" @click="contactOpen = true">
+              <span class="group-detail__store-line">
+                <span class="group-detail__store-key"><van-icon name="location-o" size="12" />地址</span>
+                <span class="group-detail__store-val ellipsis">{{ contact.storeAddress }}</span>
+              </span>
+              <span class="group-detail__store-line">
+                <span class="group-detail__store-key"><van-icon name="phone-o" size="12" />电话</span>
+                <span class="group-detail__store-val num">{{ contact.storePhone }}</span>
+                <van-icon class="group-detail__store-arrow" name="arrow" size="11" />
+              </span>
+            </button>
+          </div>
+        </div>
 
         <div v-if="isWaiting" class="group-detail__progress">
           <div class="group-detail__progress-head">
@@ -288,33 +353,156 @@ onMounted(() => {
         <van-button v-else round plain block disabled>{{ closedText }}</van-button>
       </div>
     </template>
+
+    <ContactPanel v-model:open="contactOpen" mode="store" />
   </div>
 </template>
 
 <style scoped>
+.group-detail__nav-title {
+  font-size: var(--fs-md);
+  max-width: 200px;
+  display: inline-block;
+}
+
+/* 头部：与剧本详情一致的影院海报风格 */
 .group-detail__hero {
   position: relative;
-  padding: calc(var(--safe-top) + 52px) var(--page-x) var(--sp-5);
+  padding: calc(var(--safe-top) + 46px) var(--page-x) var(--sp-4);
+  overflow: hidden;
   border-bottom-left-radius: var(--r-xl);
   border-bottom-right-radius: var(--r-xl);
+}
+.group-detail__hero-bg {
+  position: absolute;
+  inset: 0;
+  filter: blur(26px) saturate(1.15) brightness(0.42);
+  transform: scale(1.25);
+  opacity: 0.85;
+  pointer-events: none;
+}
+.group-detail__hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(88% 58% at 18% -6%, rgba(168, 85, 247, 0.2) 0%, rgba(168, 85, 247, 0) 58%),
+    var(--g-hero-veil);
+  pointer-events: none;
+}
+.group-detail__hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: var(--sp-4);
+}
+.group-detail__poster {
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.group-detail__head {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: 7px;
+  padding-top: 2px;
 }
-
-.group-detail__orb {
-  top: -40px;
-  left: -50px;
+.group-detail__serial {
+  align-self: flex-start;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
 }
-
 .group-detail__name {
+  margin: 0;
   font-size: var(--fs-xl);
   font-weight: var(--fw-bold);
-  max-width: 62%;
+  line-height: var(--lh-tight);
+  letter-spacing: 0.5px;
+  color: var(--c-text-primary);
+}
+.group-detail__author {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+.group-detail__sep {
+  margin: 0 3px;
+  opacity: 0.6;
+}
+.group-detail__rate {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--c-gold);
+  font-size: var(--fs-xs);
+}
+.group-detail__rate b {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+.group-detail__rate-count {
+  color: var(--c-text-tertiary);
+}
+.group-detail__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+.group-detail__tag {
+  padding: 2px 8px;
+  border-radius: var(--r-tag);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--c-border);
+  white-space: nowrap;
+}
+.group-detail__tag--cat {
+  color: #e9d5ff;
+  background: var(--c-brand-soft-2);
+  border-color: var(--c-border-brand);
 }
 
-.group-detail__no {
+/* 联系门店条（与剧本详情一致） */
+.group-detail__store {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin-top: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+.group-detail__store-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.group-detail__store-key {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--c-text-tertiary);
+}
+.group-detail__store-val {
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+.group-detail__store-arrow {
   color: var(--c-text-tertiary);
 }
 

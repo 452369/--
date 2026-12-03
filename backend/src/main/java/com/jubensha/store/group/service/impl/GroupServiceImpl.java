@@ -826,6 +826,9 @@ public class GroupServiceImpl implements GroupService {
                 .filter(m -> m.getStatus() == GroupMemberStatus.PAID)
                 .findFirst()
                 .orElse(candidates.get(0));
+        // 旧发起人降级为普通成员，避免出现两个 LEADER（前端靠 memberRole 显示「发起人」标签）
+        outgoingLeader.setMemberRole(GroupMemberRole.MEMBER);
+        groupMemberMapper.updateById(outgoingLeader);
         successor.setMemberRole(GroupMemberRole.LEADER);
         groupMemberMapper.updateById(successor);
         group.setInitiatorId(successor.getUserId());

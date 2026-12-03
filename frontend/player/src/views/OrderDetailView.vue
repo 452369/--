@@ -435,6 +435,10 @@ onMounted(() => {
           <van-radio v-for="r in refundReasons" :key="r" :name="r">{{ r }}</van-radio>
         </van-radio-group>
         <p class="refund-sheet__hint">提交后需门店审核，审核通过才会退款；审核期间名额不释放。</p>
+        <p v-if="detail?.groupId" class="refund-sheet__hint refund-sheet__hint--warn">
+          <van-icon name="info-o" size="12" />
+          如果你是该拼局的发起人：退款成功后将自动把发起人转让给其他成员（优先已支付者）；若无人接手，拼局将解散。
+        </p>
         <div class="refund-sheet__actions">
           <van-button round plain block @click="refundOpen = false">取消</van-button>
           <van-button round type="primary" block :loading="acting" @click="submitRefund">提交申请</van-button>
@@ -823,6 +827,13 @@ onMounted(() => {
   font-size: var(--fs-xs);
   color: var(--c-text-tertiary);
   line-height: 1.6;
+}
+.refund-sheet__hint--warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: calc(var(--sp-2) * -1);
+  color: var(--c-warning, #e8a33d);
 }
 .refund-sheet__actions {
   display: flex;
