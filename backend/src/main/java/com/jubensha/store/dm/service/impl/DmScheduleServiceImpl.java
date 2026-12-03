@@ -72,7 +72,11 @@ public class DmScheduleServiceImpl implements DmScheduleService {
                 .eq(query.getStatus() != null && !query.getStatus().isBlank(), DmSchedule::getStatus,
                         query.getStatus() == null ? null : ScheduleStatus.valueOf(query.getStatus().toUpperCase()))
                 .orderByAsc(DmSchedule::getScheduleDate, DmSchedule::getTimeSlotId);
-        Page<DmSchedule> page = dmScheduleMapper.selectPage(query.toPage(DmSchedule.class, "schedule_date"), wrapper);
+        // 默认日期升序（就近排班在前），显式传排序时才用分页排序
+        Page<DmSchedule> page = (query.getSortBy() == null || query.getSortBy().isBlank())
+                ? new Page<>(query.currentPage(), query.pageSize())
+                : query.toPage(DmSchedule.class, "schedule_date");
+        page = dmScheduleMapper.selectPage(page, wrapper);
         Map<Long, String> dmNames = dmNameMap(page.getRecords().stream().map(DmSchedule::getDmId).toList());
         Map<Long, String> slotNames = slotNameMap();
         Map<Long, PlaySession> sessions = sessionMap(page.getRecords().stream()

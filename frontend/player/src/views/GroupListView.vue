@@ -21,7 +21,13 @@ const tabs = [
   { key: 'FORCED', label: '已满员' },
 ] as const
 
-const activeTab = ref<string>('ALL')
+const TAB_KEYS = tabs.map((item) => item.key) as readonly string[]
+function normalizeTab(value: unknown): string {
+  const next = String(value ?? '')
+  return TAB_KEYS.includes(next) ? next : 'ALL'
+}
+/** 支持「我的 → 我的拼局」带 tab=MINE 直接落到对应 Tab */
+const activeTab = ref<string>(normalizeTab(route.query.tab))
 const joiningId = ref<number>(0)
 const scriptIdFilter = computed(() => (route.query.scriptId ? Number(route.query.scriptId) : undefined))
 
@@ -74,6 +80,14 @@ function goDetail(group: GroupVO): void {
 watch(activeTab, () => {
   void paging.reload()
 })
+
+watch(
+  () => route.query.tab,
+  (value) => {
+    const next = normalizeTab(value)
+    if (next !== activeTab.value) activeTab.value = next
+  }
+)
 </script>
 
 <template>

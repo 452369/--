@@ -75,7 +75,7 @@
                   v-for="item in cellSessions(day.key, slot.id)"
                   :key="item.id"
                   class="calendar__card"
-                  :class="`calendar__card--${item.status.toLowerCase()}`"
+                  :class="`calendar__card--${String(item.status ?? 'unknown').toLowerCase()}`"
                 >
                   <div class="calendar__card-head">
                     <span class="num">{{ formatTime(item.startTime) }}</span>

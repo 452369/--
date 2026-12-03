@@ -8,6 +8,7 @@ import { useOrderStore } from '@/stores/order'
 import { formatDateTime, formatMoney, remainText, toNum } from '@/utils/format'
 import { asList } from '@/utils/normalize'
 import { confirm, toastError, toastSuccess } from '@/utils/toast'
+import ContactPanel from '@/components/ContactPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,6 +19,7 @@ const payments = ref<PaymentRecordVO[]>([])
 const acting = ref(false)
 const qrSvg = ref('')
 const billOpen = ref(false)
+const contactOpen = ref(false)
 
 const detail = computed(() => orderStore.detail)
 const breakdown = computed(() => orderStore.breakdown)
@@ -280,7 +282,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <p class="od-foot-tip">如有疑问请联系门店，或到「消息」中与店家沟通</p>
+        <p class="od-foot-tip">如有疑问可联系门店，我们会尽快回复</p>
       </div>
 
       <div class="action-bar">
@@ -301,7 +303,7 @@ onMounted(() => {
             round
             type="primary"
             class="od-btn od-btn--accent"
-            @click="router.push({ name: 'messages' })"
+            @click="contactOpen = true"
           >
             联系门店
           </van-button>
@@ -324,6 +326,8 @@ onMounted(() => {
         </van-button>
       </div>
     </template>
+
+    <ContactPanel v-model:open="contactOpen" mode="store" />
   </div>
 </template>
 

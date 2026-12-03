@@ -96,9 +96,22 @@ public class SessionServiceImpl implements SessionService {
                         query.getStatus() == null ? null : SessionStatus.valueOf(query.getStatus().toUpperCase()))
                 .eq(query.getDmId() != null, PlaySession::getDmId, query.getDmId())
                 .eq(query.getScriptId() != null, PlaySession::getScriptId, query.getScriptId())
-                .eq(query.getRoomId() != null, PlaySession::getRoomId, query.getRoomId())
-                .orderByAsc(PlaySession::getStartTime);
-        Page<PlaySession> page = playSessionMapper.selectPage(query.toPage(PlaySession.class, "start_time"), wrapper);
+                .eq(query.getRoomId() != null, PlaySession::getRoomId, query.getRoomId());
+        boolean explicitScope = (query.getStatus() != null && !query.getStatus().isBlank())
+                || query.getDate() != null || query.getStartDate() != null || query.getEndDate() != null;
+        if (!explicitScope) {
+            // 默认只看未开场的场次；查历史请显式带状态或日期区间
+            wrapper.ge(PlaySession::getStartTime, LocalDateTime.now());
+        }
+        // 默认开场时间升序（最近场次在前）；显式传排序时以传参为准
+        Page<PlaySession> page;
+        if (query.getSortBy() == null || query.getSortBy().isBlank()) {
+            page = new Page<>(query.currentPage(), query.pageSize());
+            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("start_time"));
+        } else {
+            page = query.toPage(PlaySession.class, "start_time");
+        }
+        page = playSessionMapper.selectPage(page, wrapper);
         Map<Long, String> slotNames = slotNameMap();
         Map<Long, String> roomNames = roomNameMap();
         Map<Long, DmProfile> dms = dmMap(page.getRecords().stream().map(PlaySession::getDmId)
@@ -156,8 +169,10 @@ public class SessionServiceImpl implements SessionService {
         LocalDateTime start = timeResolver.resolveStart(dto.getSessionDate(), slot);
         LocalDateTime end = timeResolver.resolveEnd(start, script.getDurationMinutes());
 
+        // 开台座位数：未传或非法时按 6 人兜底，避免拆箱 NPE
+        int playerCount = dto.getPlayerCount() == null || dto.getPlayerCount() <= 0 ? 6 : dto.getPlayerCount();
         PlaySession session = buildSession(script, dto.getSessionDate(), dto.getTimeSlotId(),
-                dto.getRoomId(), start, end, dto.getPlayerCount());
+                dto.getRoomId(), start, end, playerCount);
         session.setRemark(dto.getRemark());
         playSessionMapper.insert(session);
 
@@ -168,7 +183,7 @@ public class SessionServiceImpl implements SessionService {
         orderDto.setScriptId(dto.getScriptId());
         orderDto.setSessionId(session.getId());
         orderDto.setOrderType("WALK_IN");
-        orderDto.setPlayerCount(dto.getPlayerCount());
+        orderDto.setPlayerCount(playerCount);
         orderDto.setContactName(dto.getContactName());
         orderDto.setContactPhone(dto.getContactPhone());
         orderDto.setRemark("散客开台");

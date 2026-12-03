@@ -117,7 +117,13 @@ async function load(): Promise<void> {
     const detail = await orderStore.fetchDetail(orderId.value)
     await memberStore.fetchInfo().catch(() => undefined)
     await loadChannel()
-    const available = asList<MemberCouponVO>(await couponApi.available({ scriptId: detail.scriptId, orderId: detail.id }).catch(() => []))
+    const available = asList<MemberCouponVO>(
+      await couponApi.available({
+        scriptId: detail.scriptId,
+        orderId: detail.id,
+        playerCount: detail.playerCount,
+      }).catch(() => []),
+    )
     coupons.value = available
     // 默认选中可省最多的券
     const best = [...available]

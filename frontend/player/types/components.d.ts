@@ -9,6 +9,7 @@ declare module 'vue' {
   export interface GlobalComponents {
     AvatarPicker: typeof import('./../src/components/AvatarPicker.vue')['default']
     AvatarStack: typeof import('./../src/components/AvatarStack.vue')['default']
+    ContactPanel: typeof import('./../src/components/ContactPanel.vue')['default']
     CountDown: typeof import('./../src/components/CountDown.vue')['default']
     CouponCard: typeof import('./../src/components/CouponCard.vue')['default']
     CoverPlaceholder: typeof import('./../src/components/CoverPlaceholder.vue')['default']
@@ -28,6 +29,7 @@ declare module 'vue' {
     SpoilerBlock: typeof import('./../src/components/SpoilerBlock.vue')['default']
     StatusTag: typeof import('./../src/components/StatusTag.vue')['default']
     UserAvatar: typeof import('./../src/components/UserAvatar.vue')['default']
+    VanActionSheet: typeof import('vant/es')['ActionSheet']
     VanButton: typeof import('vant/es')['Button']
     VanCellGroup: typeof import('vant/es')['CellGroup']
     VanField: typeof import('vant/es')['Field']

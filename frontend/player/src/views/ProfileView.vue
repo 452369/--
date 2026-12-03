@@ -7,6 +7,7 @@ import UserAvatar from '@/components/UserAvatar.vue'
 import AvatarPicker from '@/components/AvatarPicker.vue'
 import { useMemberStore } from '@/stores/member'
 import { useUserStore } from '@/stores/user'
+import ContactPanel from '@/components/ContactPanel.vue'
 import { formatMoney, maskPhone, toNum } from '@/utils/format'
 import { confirm, toastError, toastSuccess } from '@/utils/toast'
 
@@ -23,6 +24,7 @@ const pendingCount = ref(0)
 /* ---------------- 头像与资料 ---------------- */
 const showAvatar = ref(false)
 const showEdit = ref(false)
+const serviceOpen = ref(false)
 const savingProfile = ref(false)
 const editForm = ref({ nickname: '', gender: 0, signature: '', phone: '' })
 
@@ -143,12 +145,12 @@ const orderEntries = [
   { label: '退款/售后', icon: 'after-sale', status: 'AFTER_SALE' }
 ] as const
 
-/** 功能宫格 */
+/** 功能宫格：带上 tab 参数，避免「我的拼局」落到广场全部 */
 const entries = computed(() => [
-  { label: '我的拼局', icon: 'friends-o', name: 'groups', badge: 0 },
-  { label: '我的评价', icon: 'chat-o', name: 'my-reviews', badge: 0 },
-  { label: '我的券包', icon: 'coupon-o', name: 'member-coupons', badge: memberStore.couponTotal || 0 },
-  { label: '会员中心', icon: 'diamond-o', name: 'member', badge: 0 }
+  { label: '我的拼局', icon: 'friends-o', to: { name: 'groups', query: { tab: 'MINE' } }, badge: 0 },
+  { label: '我的评价', icon: 'chat-o', to: { name: 'my-reviews' }, badge: 0 },
+  { label: '我的券包', icon: 'coupon-o', to: { name: 'member-coupons' }, badge: memberStore.couponTotal || 0 },
+  { label: '会员中心', icon: 'diamond-o', to: { name: 'member' }, badge: 0 }
 ])
 
 function goOrders(status: string): void {
@@ -290,10 +292,10 @@ onMounted(() => {
         <div class="pf-grid">
           <button
             v-for="item in entries"
-            :key="item.name"
+            :key="item.label"
             class="pf-cell"
             type="button"
-            @click="router.push({ name: item.name })"
+            @click="router.push(item.to)"
           >
             <span class="pf-cell__icon">
               <van-icon :name="item.icon" size="21" />
@@ -348,6 +350,10 @@ onMounted(() => {
           <span class="pf-service__left"><van-icon name="lock" size="17" />修改密码</span>
           <van-icon class="pf-service__arrow" name="arrow" size="13" />
         </button>
+        <button class="pf-service__row" type="button" @click="serviceOpen = true">
+          <span class="pf-service__left"><van-icon name="service-o" size="17" />联系客服</span>
+          <van-icon class="pf-service__arrow" name="arrow" size="13" />
+        </button>
       </section>
 
       <button class="pf-logout" type="button" @click="onLogout">
@@ -359,6 +365,8 @@ onMounted(() => {
         退出登录
       </button>
     </div>
+
+    <ContactPanel v-model:open="serviceOpen" mode="service" />
 
     <!-- 头像选择器 -->
     <AvatarPicker
@@ -492,10 +500,10 @@ onMounted(() => {
 
 /* ---------- 主体 ---------- */
 .pf-body {
-  padding: var(--sp-3) var(--page-x) 0;
+  padding: var(--sp-2) var(--page-x) 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* 会员卡 */
@@ -690,11 +698,11 @@ onMounted(() => {
 
 /* 账号与服务 */
 .pf-service {
-  padding: 13px var(--sp-4) 5px;
+  padding: 10px var(--sp-4) 4px;
 }
 
 .pf-service__title {
-  margin: 0 0 var(--sp-1);
+  margin: 0 0 2px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
 }
@@ -704,7 +712,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 11px 0;
+  padding: 8px 0;
   border: 0;
   border-bottom: 1px solid var(--c-border);
   background: none;
@@ -739,8 +747,8 @@ onMounted(() => {
   justify-content: center;
   gap: 7px;
   width: 100%;
-  margin: var(--sp-3) 0 calc(var(--sp-4) + var(--safe-bottom));
-  padding: 11px 0;
+  margin: var(--sp-1) 0 calc(var(--sp-3) + var(--safe-bottom));
+  padding: 10px 0;
   border: 1px solid var(--c-danger-a32);
   border-radius: var(--r-lg);
   background: var(--c-danger-a06);

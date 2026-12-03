@@ -14,7 +14,8 @@ export const groupApi = {
   /** 退出 */
   quit: (id: number | string) => post<void>(`/groups/${id}/quit`),
   /** 取消/解散 */
-  cancel: (id: number | string, reason?: string) => post<void>(`/groups/${id}/cancel`, { reason }),
+  cancel: (id: number | string, reason?: string) =>
+    post<void>(`/groups/${id}/cancel`, undefined, { params: { reason } }),
   /** 手动锁局 */
   lock: (id: number | string) => post<void>(`/groups/${id}/lock`),
   /** 转整车预约 */

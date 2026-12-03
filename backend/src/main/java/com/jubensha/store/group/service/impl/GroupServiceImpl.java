@@ -144,12 +144,18 @@ public class GroupServiceImpl implements GroupService {
 
     public PageResult<GroupVO> page(GroupQueryDTO query, Long userId) {
         dissolveExpiredGroups();
+        boolean explicitStatus = query.getStatus() != null && !query.getStatus().isBlank();
         LambdaQueryWrapper<ScriptGroup> wrapper = Wrappers.<ScriptGroup>lambdaQuery()
-                .eq(query.getStatus() != null && !query.getStatus().isBlank(), ScriptGroup::getStatus,
-                        query.getStatus() == null ? null : GroupStatus.valueOf(query.getStatus().toUpperCase()))
+                .eq(explicitStatus, ScriptGroup::getStatus,
+                        explicitStatus ? GroupStatus.valueOf(query.getStatus().toUpperCase()) : null)
                 .eq(query.getScriptId() != null, ScriptGroup::getScriptId, query.getScriptId())
                 .eq(query.getDate() != null, ScriptGroup::getGroupDate, query.getDate())
                 .ge(ScriptGroup::getGroupDate, LocalDate.now().minusDays(1));
+        if (!explicitStatus) {
+            // 默认列表只保留「还没开场且有效」的拼局，避免已解散/已取消/过期场次占据前排
+            wrapper.notIn(ScriptGroup::getStatus, GroupStatus.DISSOLVED, GroupStatus.CANCELLED)
+                    .ge(ScriptGroup::getStartTime, LocalDateTime.now());
+        }
         if (Boolean.TRUE.equals(query.getMine()) && userId != null) {
             List<Long> groupIds = groupMemberMapper.selectList(Wrappers.<GroupMember>lambdaQuery()
                             .eq(GroupMember::getUserId, userId)
@@ -160,8 +166,15 @@ public class GroupServiceImpl implements GroupService {
             }
             wrapper.in(ScriptGroup::getId, groupIds);
         }
-        wrapper.orderByAsc(ScriptGroup::getStartTime);
-        Page<ScriptGroup> page = scriptGroupMapper.selectPage(query.toPage(ScriptGroup.class, "start_time"), wrapper);
+        // 默认按开场时间升序（离现在最近的排在前面）；前端显式传排序时以传参为准
+        Page<ScriptGroup> page;
+        if (query.getSortBy() == null || query.getSortBy().isBlank()) {
+            page = new Page<>(query.currentPage(), query.pageSize());
+            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("start_time"));
+        } else {
+            page = query.toPage(ScriptGroup.class, "start_time");
+        }
+        page = scriptGroupMapper.selectPage(page, wrapper);
         // 列表也要展示成员头像：一次批量查，避免逐行查询
         Map<Long, List<GroupMemberVO>> memberMap = loadMembers(page.getRecords().stream()
                 .map(ScriptGroup::getId).toList());

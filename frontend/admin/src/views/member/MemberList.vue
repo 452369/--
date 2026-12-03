@@ -371,7 +371,8 @@ async function onPointsSubmit(): Promise<void> {
   }
   pointsLoading.value = true
   try {
-    await adjustMemberPoints(currentMember.value.id, { ...pointsForm })
+    // 后端要求 type 必填，人工调整统一走 ADJUST
+    await adjustMemberPoints(currentMember.value.id, { ...pointsForm, type: 'ADJUST' })
     toast.success('积分调整成功')
     pointsOpen.value = false
     await load()

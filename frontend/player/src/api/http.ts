@@ -84,10 +84,11 @@ function cleanParams(params?: Record<string, unknown>): Record<string, unknown> 
   return result
 }
 
-/** 登录态失效统一处理 */
+/** 登录态失效统一处理：只有「带着 token 仍被拒」才是过期，游客的匿名请求不踢登录页 */
 function handleUnauthorized(): void {
+  const hadToken = Boolean(getToken())
   clearToken()
-  emitUnauthorized()
+  if (hadToken) emitUnauthorized()
 }
 
 const instance: AxiosInstance = axios.create({

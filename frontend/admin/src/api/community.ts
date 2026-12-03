@@ -81,7 +81,8 @@ export function pageReviews(params: ReviewQuery): Promise<PageResult<ReviewItem>
 }
 
 export function updateReviewStatus(id: number | string, status: string): Promise<void> {
-  return put<void>(`/reviews/${id}/status`, { status })
+  // 后端是 @RequestParam status，必须走 query 而不是请求体
+  return put<void>(`/reviews/${id}/status`, undefined, { params: { status } })
 }
 
 export function deleteReview(id: number | string): Promise<void> {

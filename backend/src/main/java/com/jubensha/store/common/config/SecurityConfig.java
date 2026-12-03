@@ -67,6 +67,8 @@ public class SecurityConfig {
             "/api/v1/carpools/**",
             "/api/v1/dms/**",
             "/api/v1/member-levels/**",
+            // 门店联系方式属于公开信息，游客在剧本详情也要能看到
+            "/api/v1/system/contact",
             // 上传的头像等静态文件：<img> 标签不会带 Authorization
             "/api/v1/files/**"
     };

@@ -101,7 +101,8 @@ const GROUP_LABEL: Record<string, string> = {
   MARKETING: '营销',
   NOTIFY: '通知',
   COMMUNITY: '社区',
-  STATISTICS: '统计'
+  STATISTICS: '统计',
+  CONTACT: '联系方式'
 }
 
 const configs = ref<SysConfigItem[]>([])

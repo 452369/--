@@ -29,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -50,15 +51,30 @@ public class CarpoolServiceImpl implements CarpoolService {
     private final SysUserMapper sysUserMapper;
 
     public PageResult<CarpoolPostVO> page(CarpoolQueryDTO query, Long userId) {
+        boolean explicitStatus = query.getStatus() != null && !query.getStatus().isBlank();
         LambdaQueryWrapper<CarpoolPost> wrapper = Wrappers.<CarpoolPost>lambdaQuery()
-                .eq(query.getStatus() != null && !query.getStatus().isBlank(), CarpoolPost::getStatus,
-                        query.getStatus() == null ? null : CarpoolStatus.valueOf(query.getStatus().toUpperCase()))
+                .eq(explicitStatus, CarpoolPost::getStatus,
+                        explicitStatus ? CarpoolStatus.valueOf(query.getStatus().toUpperCase()) : null)
                 .eq(query.getScriptId() != null, CarpoolPost::getScriptId, query.getScriptId())
                 .eq(Boolean.TRUE.equals(query.getMine()), CarpoolPost::getUserId, userId)
                 .like(query.getKeyword() != null && !query.getKeyword().isBlank(), CarpoolPost::getTitle,
-                        query.getKeyword())
-                .orderByDesc(CarpoolPost::getTopFlag, CarpoolPost::getId);
-        Page<CarpoolPost> page = carpoolPostMapper.selectPage(query.toPage(CarpoolPost.class, "id"), wrapper);
+                        query.getKeyword());
+        if (!explicitStatus) {
+            // 默认不展示已关闭/已过期的帖子，否则升序后它们会占据前排
+            wrapper.ne(CarpoolPost::getStatus, CarpoolStatus.CLOSED)
+                    .ge(CarpoolPost::getPlayDate, LocalDate.now());
+        }
+        // 默认按开局日期升序（最近的在前）→ id 升序；显式传排序时以传参为准
+        Page<CarpoolPost> page;
+        if (query.getSortBy() == null || query.getSortBy().isBlank()) {
+            page = new Page<>(query.currentPage(), query.pageSize());
+            // 纯按开局日期升序，置顶帖不再插队，否则会破坏「就近优先」
+            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("play_date"));
+            page.addOrder(com.baomidou.mybatisplus.core.metadata.OrderItem.asc("id"));
+        } else {
+            page = query.toPage(CarpoolPost.class, "play_date");
+        }
+        page = carpoolPostMapper.selectPage(page, wrapper);
         // 批量加载剧本 / 时段 / 发帖人，避免逐行查询；此前直接传 null，导致昵称、头像、剧本名全为空
         List<CarpoolPost> records = page.getRecords();
         Map<Long, Script> scripts = loadScripts(records);

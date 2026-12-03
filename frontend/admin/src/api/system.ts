@@ -87,7 +87,8 @@ export function updateUser(id: number | string, data: Partial<UserInfo>): Promis
 }
 
 export function updateUserStatus(id: number | string, status: number): Promise<void> {
-  return put<void>(`/users/${id}/status`, { status })
+  // 后端是 @RequestParam status
+  return put<void>(`/users/${id}/status`, undefined, { params: { status } })
 }
 
 export function assignUserRoles(id: number | string, roleIds: number[]): Promise<void> {
@@ -105,8 +106,9 @@ export function createRole(data: Partial<RoleItem> & { permissionIds?: number[] 
 export function updateRole(
   id: number | string,
   data: Partial<RoleItem> & { permissionIds?: number[] }
-): Promise<void> {
-  return put<void>(`/roles/${id}`, data)
+): Promise<number> {
+  // 后端用 POST /roles 按 id upsert（没有 PUT /roles/{id}）
+  return post<number>('/roles', { ...data, id: Number(id) })
 }
 
 export function deleteRole(id: number | string): Promise<void> {

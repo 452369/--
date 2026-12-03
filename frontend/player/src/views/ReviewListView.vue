@@ -39,6 +39,8 @@ const distribution = computed(() => {
 const distributionMax = computed(() => Math.max(1, ...distribution.value.map((item) => item.count)))
 
 const average = computed(() => toNum(summary.value?.averageScore ?? script.value?.rating).toFixed(1))
+/** 评分人数：优先聚合结果，回退剧本档案上的累计评分人数 */
+const ratingTotal = computed(() => Number(summary.value?.total ?? script.value?.ratingCount ?? 0))
 
 const paging = usePagedList<ReviewVO>((params) => store.fetchReviews(params as unknown as ReviewQuery), {
   pageSize: 10,
@@ -93,7 +95,7 @@ onMounted(() => {
         <div class="reviews__score">
           <p class="reviews__score-value num">{{ average }}</p>
           <van-rate :model-value="toNum(summary?.averageScore ?? script?.rating)" readonly :size="14" gutter="2" />
-          <p class="reviews__score-count">{{ summary?.total ?? script?.ratingCount ?? 0 }} 人评价</p>
+          <p class="reviews__score-count">{{ ratingTotal }} 人评价</p>
         </div>
         <ul class="reviews__bars">
           <li v-for="item in distribution" :key="item.score">
@@ -125,8 +127,8 @@ onMounted(() => {
         <ErrorState v-else-if="paging.error.value && !list.length" message="剧评加载失败" @retry="paging.reload" />
         <EmptyState
           v-else-if="paging.firstLoaded.value && !list.length"
-          description="还没有剧评"
-          tip="玩过之后来写第一条吧"
+          :description="ratingTotal > 0 ? '暂无文字剧评' : '还没有剧评'"
+          :tip="ratingTotal > 0 ? `已有 ${ratingTotal} 位玩家打过分，来写第一条文字评价吧` : '玩过之后来写第一条吧'"
           action-text="写评价"
           @action="router.push({ name: 'review-create' })"
         />

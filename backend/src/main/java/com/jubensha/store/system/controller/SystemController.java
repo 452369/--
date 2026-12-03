@@ -57,6 +57,20 @@ public class SystemController {
         return Result.success(operLogService.page(query));
     }
 
+    @Operation(summary = "联系方式", description = "门店与客服联系方式，取自系统配置")
+    @GetMapping("/contact")
+    public Result<com.jubensha.store.system.vo.ContactVO> contact() {
+        com.jubensha.store.system.vo.ContactVO vo = new com.jubensha.store.system.vo.ContactVO();
+        vo.setStoreName(configService.getString("contact.store.name", "谜局剧本杀"));
+        vo.setStorePhone(configService.getString("contact.store.phone", "023-6688 1234"));
+        vo.setStoreAddress(configService.getString("contact.store.address", "江北区观音桥步行街 8 号"));
+        vo.setStoreHours(configService.getString("contact.store.hours", "10:00 - 次日 02:00"));
+        vo.setServicePhone(configService.getString("contact.service.phone", "400-800-1234"));
+        vo.setServiceWechat(configService.getString("contact.service.wechat", "miju_service"));
+        vo.setServiceHours(configService.getString("contact.service.hours", "每日 10:00 - 22:00"));
+        return Result.success(vo);
+    }
+
     @Operation(summary = "枚举字典", description = "公开接口；前端下拉框与状态映射统一取此数据")
     @GetMapping("/enums")
     public Result<Map<String, Object>> enums() {

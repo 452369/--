@@ -7,14 +7,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { groupApi, reviewApi, scriptApi } from '@/api'
-import type { GroupSlotVO, GroupVO, ReviewVO, ScriptDetailVO } from '@/api/types'
+import { contactApi, groupApi, reviewApi, scriptApi } from '@/api'
+import type { ContactVO, GroupSlotVO, GroupVO, ReviewVO, ScriptDetailVO } from '@/api/types'
 import { DIFFICULTY, SCRIPT_CATEGORY, dictLabel } from '@/utils/dict'
 import { nextDays, toNum } from '@/utils/format'
 import { asList, toStringList } from '@/utils/normalize'
 import { userNameOf, userAvatarOf } from '@/utils/user'
 import ScriptCover from '@/components/ScriptCover.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import ContactPanel from '@/components/ContactPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +31,8 @@ const slotsLoading = ref(false)
 const reviews = ref<ReviewVO[]>([])
 const selectedSlotId = ref<number>(0)
 const slotGroups = ref<Record<number, GroupVO>>({})
+const contact = ref<ContactVO | null>(null)
+const contactOpen = ref(false)
 
 /** 标签去掉与题材重复的项，避免「治愈·治愈」 */
 const tags = computed(() => {
@@ -101,8 +104,12 @@ async function loadDetail(): Promise<void> {
   loading.value = true
   error.value = false
   try {
-    const data = await scriptApi.detail(scriptId.value)
+    const [data, contactData] = await Promise.all([
+      scriptApi.detail(scriptId.value),
+      contactApi.get().catch(() => null)
+    ])
     detail.value = data
+    contact.value = contactData
     reviews.value = data?.recentReviews?.length
       ? data.recentReviews
       : asList<ReviewVO>(
@@ -229,6 +236,18 @@ onMounted(() => {
               <span v-if="categoryLabel" class="detail__tag detail__tag--cat">{{ categoryLabel }}</span>
               <span v-for="tag in tags.slice(0, 3)" :key="tag" class="detail__tag">{{ tag }}</span>
             </div>
+
+            <button v-if="contact" class="detail__store" type="button" @click="contactOpen = true">
+              <span class="detail__store-line">
+                <span class="detail__store-key"><van-icon name="location-o" size="12" />地址</span>
+                <span class="detail__store-val ellipsis">{{ contact.storeAddress }}</span>
+              </span>
+              <span class="detail__store-line">
+                <span class="detail__store-key"><van-icon name="phone-o" size="12" />电话</span>
+                <span class="detail__store-val num">{{ contact.storePhone }}</span>
+                <van-icon class="detail__store-arrow" name="arrow" size="11" />
+              </span>
+            </button>
           </div>
         </div>
       </header>
@@ -305,7 +324,7 @@ onMounted(() => {
           </div>
 
           <SkeletonList v-if="slotsLoading" :count="1" variant="row" />
-          <EmptyState v-else-if="!slots.length" compact description="当日暂无可约时段" tip="可切换日期或联系门店" />
+          <EmptyState v-else-if="!slots.length" compact description="当日暂无可约时段" tip="可切换日期，或到下方门店信息联系门店" />
           <ul v-else class="detail__slots">
             <li
               v-for="slot in slots"
@@ -363,7 +382,12 @@ onMounted(() => {
             :more-text="reviews.length ? '查看全部' : ''"
             @more="router.push({ name: 'review-list', params: { scriptId } })"
           />
-          <EmptyState v-if="!reviews.length" compact description="还没有剧评" tip="玩过之后来写第一条吧" />
+          <EmptyState
+            v-if="!reviews.length"
+            compact
+            :description="toNum(detail.ratingCount) > 0 ? '暂无文字剧评' : '还没有剧评'"
+            :tip="toNum(detail.ratingCount) > 0 ? '评分来自到店玩家打星，期待你的文字评价' : '玩过之后来写第一条吧'"
+          />
           <div v-else class="stack">
             <article v-for="item in reviews" :key="item.id" class="review">
               <header class="review__head">
@@ -416,6 +440,8 @@ onMounted(() => {
         </van-button>
       </div>
     </template>
+
+    <ContactPanel v-model:open="contactOpen" mode="store" />
   </div>
 </template>
 
@@ -855,6 +881,55 @@ onMounted(() => {
 
 .review__rate {
   display: flex;
+}
+
+/* ==================== 头部门店信息 ==================== */
+.detail__store {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin-top: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+
+.detail__store-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.detail__store-key {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--c-text-tertiary);
+}
+
+.detail__store-key :deep(.van-icon) {
+  color: var(--c-brand-hover);
+}
+
+.detail__store-val {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+  line-height: 1.3;
+}
+
+.detail__store-arrow {
+  flex: none;
+  color: var(--c-text-tertiary);
 }
 
 /* ==================== 同款拼局入口 ==================== */

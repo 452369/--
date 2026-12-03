@@ -238,7 +238,11 @@ public class CouponServiceImpl implements CouponService {
                         status == null ? null : MemberCouponStatus.valueOf(status.toUpperCase()))
                 .orderByAsc(MemberCoupon::getStatus)
                 .orderByAsc(MemberCoupon::getExpireAt);
-        Page<MemberCoupon> page = memberCouponMapper.selectPage(query.toPage(MemberCoupon.class, "id"), wrapper);
+        // 默认按「未使用优先 + 临期优先」，不要被分页默认的 id desc 顶掉
+        Page<MemberCoupon> page = (query.getSortBy() == null || query.getSortBy().isBlank())
+                ? new Page<>(query.currentPage(), query.pageSize())
+                : query.toPage(MemberCoupon.class, "id");
+        page = memberCouponMapper.selectPage(page, wrapper);
         Map<Long, Coupon> templates = templateMap(page.getRecords().stream().map(MemberCoupon::getCouponId).toList());
         return PageResult.of(page, mc -> toMemberCouponVo(mc, templates.get(mc.getCouponId())));
     }

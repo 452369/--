@@ -7,6 +7,7 @@ import { useGroupStore } from '@/stores/group'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, toNum } from '@/utils/format'
 import { confirm, payWithLoading, toastSuccess } from '@/utils/toast'
+import { goBack } from '@/utils/navigation'
 import { toAvatarItem, userNameOf } from '@/utils/user'
 
 const route = useRoute()
@@ -51,6 +52,21 @@ const memberList = computed(() => {
 })
 
 const canJoin = computed(() => isWaiting.value && remaining.value > 0 && !joined.value && !acting.value)
+/** 非招募中的状态文案，避免已解散的局还显示报名/退出/进度 */
+const closedText = computed(() => {
+  switch (String(detail.value?.status)) {
+    case 'DISSOLVED':
+      return '拼局已解散'
+    case 'CANCELLED':
+      return '拼局已取消'
+    case 'LOCKED':
+      return '拼局已锁定'
+    case 'COMPLETED':
+      return '拼局已结束'
+    default:
+      return '当前状态不可报名'
+  }
+})
 
 async function load(): Promise<void> {
   try {
@@ -106,7 +122,7 @@ async function onCancel(): Promise<void> {
   try {
     await groupStore.cancel(groupId.value, '发起人主动解散')
     toastSuccess('拼局已解散')
-    await load()
+    goBack(router, { name: 'groups' })
   } finally {
     acting.value = false
   }
@@ -146,7 +162,7 @@ onMounted(() => {
         </div>
         <p class="group-detail__no">拼局编号 {{ detail.groupNo || detail.id }}</p>
 
-        <div class="group-detail__progress">
+        <div v-if="isWaiting" class="group-detail__progress">
           <div class="group-detail__progress-head">
             <span>已报名 <b class="num">{{ current }}</b> / {{ need }} 人 · 已付 <b class="num">{{ paid }}</b> 人</span>
             <span class="num">{{ paidPercent }}%</span>
@@ -161,6 +177,9 @@ onMounted(() => {
 
         <div class="group-detail__countdown">
           <CountDown v-if="isWaiting" :target="detail.deadlineAt" prefix="距报名截止" boxed />
+          <span v-else-if="['DISSOLVED', 'CANCELLED'].includes(String(detail.status))" class="text-secondary">
+            {{ closedText }} · 报名通道已关闭
+          </span>
           <span v-else class="text-secondary">开团时间 {{ formatDateTime(detail.startTime) }}</span>
         </div>
       </header>
@@ -175,7 +194,7 @@ onMounted(() => {
               <span class="wall-item__name ellipsis">{{ userNameOf(m as any) }}</span>
               <span v-if="index === 0" class="wall-item__role">发起人</span>
             </div>
-            <div v-for="slot in Math.min(remaining, 6)" :key="'empty-' + slot" class="wall-item is-empty">
+            <div v-for="slot in (isWaiting ? Math.min(remaining, 6) : 0)" :key="'empty-' + slot" class="wall-item is-empty">
               <span class="wall-item__empty">
                 <van-icon name="plus" size="16" />
               </span>
@@ -225,31 +244,20 @@ onMounted(() => {
       </div>
 
       <div class="action-bar">
-        <van-button v-if="myUnpaid && myOrderId" round type="primary" block @click="goPay">
-          去支付 ¥{{ formatMoney(payAmount) }}
-        </van-button>
-        <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">立即报名</van-button>
-        <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>
-        <van-button v-else round plain block disabled>{{ isWaiting ? '名额已满' : '当前状态不可报名' }}</van-button>
+        <template v-if="isWaiting">
+          <van-button v-if="myUnpaid && myOrderId" round type="primary" block @click="goPay">
+            去支付 ¥{{ formatMoney(payAmount) }}
+          </van-button>
+          <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">立即报名</van-button>
+          <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>
+          <van-button v-else round plain block disabled>{{ remaining > 0 ? '当前状态不可报名' : '名额已满' }}</van-button>
 
-        <van-button
-          v-if="isInitiator && ['WAITING_FORMING', 'FORMING'].includes(String(detail.status))"
-          round
-          plain
-          class="group-detail__cancel"
-          @click="onCancel"
-        >
-          解散
-        </van-button>
-        <van-button
-          v-else-if="!isWaiting && remaining > 0"
-          round
-          plain
-          class="group-detail__cancel"
-          @click="onFullCar"
-        >
-          转整车
-        </van-button>
+          <van-button v-if="isInitiator" round plain class="group-detail__cancel" @click="onCancel">解散</van-button>
+          <van-button v-else-if="remaining > 0" round plain class="group-detail__cancel" @click="onFullCar">
+            转整车
+          </van-button>
+        </template>
+        <van-button v-else round plain block disabled>{{ closedText }}</van-button>
       </div>
     </template>
   </div>

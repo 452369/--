@@ -55,11 +55,14 @@ public class MessageServiceImpl implements MessageService {
     }
 
     public PageResult<MessageVO> myMessages(Long userId, PageQuery query) {
-        Page<SysMessage> page = sysMessageMapper.selectPage(query.toPage(SysMessage.class, "id"),
-                Wrappers.<SysMessage>lambdaQuery()
-                        .eq(SysMessage::getUserId, userId)
-                        .orderByAsc(SysMessage::getReadFlag)
-                        .orderByDesc(SysMessage::getId));
+        // 默认「未读优先 + 最新在前」由 wrapper 控制；分页默认 id desc 会顶掉 readFlag asc
+        Page<SysMessage> page = (query.getSortBy() == null || query.getSortBy().isBlank())
+                ? new Page<>(query.currentPage(), query.pageSize())
+                : query.toPage(SysMessage.class, "id");
+        page = sysMessageMapper.selectPage(page, Wrappers.<SysMessage>lambdaQuery()
+                .eq(SysMessage::getUserId, userId)
+                .orderByAsc(SysMessage::getReadFlag)
+                .orderByDesc(SysMessage::getId));
         return PageResult.of(page, this::toVo);
     }
 

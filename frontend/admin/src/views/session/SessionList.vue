@@ -548,6 +548,8 @@ async function onCreateSubmit(): Promise<void> {
   try {
     await createSession({
       ...createForm,
+      // 后端 SessionCreateDTO 用 playerCount 作为开台座位数
+      playerCount: createForm.seatTotal,
       startTime: buildStartTime(createForm.sessionDate, createForm.timeSlotId),
       endTime: buildEndTime(createForm.sessionDate, createForm.timeSlotId)
     })

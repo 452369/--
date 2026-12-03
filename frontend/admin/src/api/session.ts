@@ -85,12 +85,15 @@ export function getSession(id: number | string): Promise<SessionDetail> {
   return get<SessionItem>(`/sessions/${id}`)
 }
 
-export function createSession(data: Partial<SessionItem>): Promise<number> {
+export function createSession(
+  data: Partial<SessionItem> & {
+    /** 后端开台用 playerCount 表示座位数 */
+    playerCount?: number
+    contactName?: string
+    contactPhone?: string
+  }
+): Promise<number> {
   return post<number>('/sessions', data)
-}
-
-export function updateSession(id: number | string, data: Partial<SessionItem>): Promise<void> {
-  return put<void>(`/sessions/${id}`, data)
 }
 
 /** 安排 DM（后端返回冲突明细） */

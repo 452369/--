@@ -89,7 +89,7 @@ export function rechargeMember(
 
 export function adjustMemberPoints(
   id: number | string,
-  data: { points: number; remark: string }
+  data: { points: number; remark: string; type?: string }
 ): Promise<void> {
   return post<void>(`/members/${id}/points/adjust`, data)
 }

@@ -1,11 +1,13 @@
 <!-- 消息中心：消息列表 + 未读标记 + 标记已读 -->
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { messageApi } from '@/api'
 import type { MessageVO, PageQuery } from '@/api/types'
 import { usePagedList } from '@/composables/usePagedList'
 import { formatDateTime, fromNow, toNum } from '@/utils/format'
 
+const router = useRouter()
 const activeTab = ref<'ALL' | 'UNREAD'>('ALL')
 const unreadCount = ref(0)
 const expandedId = ref<number>(0)
@@ -26,7 +28,6 @@ async function loadUnread(): Promise<void> {
 }
 
 async function toggle(message: MessageVO): Promise<void> {
-  expandedId.value = expandedId.value === message.id ? 0 : message.id
   if (!isRead(message)) {
     try {
       await messageApi.read(message.id)
@@ -36,11 +37,22 @@ async function toggle(message: MessageVO): Promise<void> {
       /* 已读失败不阻塞阅读 */
     }
   }
+  const type = String(message.msgType ?? '')
+  // 带业务单据的消息直接进对应详情，纯公告才就地展开
+  if (message.bizId && type.startsWith('GROUP')) {
+    void router.push({ name: 'group-detail', params: { id: String(message.bizId) } })
+    return
+  }
+  if (message.bizId && type.startsWith('ORDER')) {
+    void router.push({ name: 'order-detail', params: { id: String(message.bizId) } })
+    return
+  }
+  expandedId.value = expandedId.value === message.id ? 0 : message.id
 }
 
 async function readAll(): Promise<void> {
-  const unread = list.value.filter((item) => !isRead(item))
-  await Promise.all(unread.map((item) => messageApi.read(item.id).catch(() => undefined)))
+  // 走整表置已读：前端只加载了当前页，逐条标记会漏掉其余未读
+  await messageApi.readAll().catch(() => undefined)
   await paging.reload()
   await loadUnread()
 }

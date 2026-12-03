@@ -65,7 +65,8 @@ export function lockGroup(id: number | string): Promise<void> {
 }
 
 export function cancelGroup(id: number | string, reason: string): Promise<void> {
-  return post<void>(`/groups/${id}/cancel`, { reason })
+  // 后端是 @RequestParam reason
+  return post<void>(`/groups/${id}/cancel`, undefined, { params: { reason } })
 }
 
 export function fullCarGroup(id: number | string): Promise<void> {
