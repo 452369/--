@@ -40,4 +40,11 @@ public class OrderCreateDTO implements Serializable {
     private List<OrderPlayerDTO> players;
     @Size(max = 200, message = "备注最长 200 字")
     private String remark;
+
+    /**
+     * 内部标记：整车补单（发起人为剩余名额买单）时剩余人数可能小于剧本最少人数，
+     * 此时跳过 playerCount 下限校验。仅服务端内部调用设置，前端传入一律忽略。
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean skipPlayerCountCheck;
 }

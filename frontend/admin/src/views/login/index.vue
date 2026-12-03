@@ -55,12 +55,6 @@
             登 录
           </a-button>
         </a-form>
-
-        <a-alert v-if="isDemo" class="login__tip" type="info" show-icon>
-          <template #message>
-            本地演示账号：admin / manager / staff01
-          </template>
-        </a-alert>
       </div>
       <p class="login__copyright">© {{ year }} 谜局 · 剧本杀门店预约系统</p>
     </section>
@@ -82,11 +76,9 @@ const userStore = useUserStore()
 const formRef = ref<any>(null)
 const loading = ref(false)
 const year = new Date().getFullYear()
-const isDemo = import.meta.env.DEV
-
 const form = reactive({
-  username: isDemo ? 'admin' : '',
-  password: isDemo ? '123456' : ''
+  username: '',
+  password: ''
 })
 
 const rules = {
@@ -248,7 +240,6 @@ async function onSubmit(): Promise<void> {
 
 .login__submit { margin-top: var(--sp-1); }
 
-.login__tip { margin-top: var(--sp-5); font-size: var(--fs-xs); }
 
 .login__copyright {
   margin: 0;

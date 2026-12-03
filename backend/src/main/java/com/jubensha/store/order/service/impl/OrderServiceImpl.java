@@ -159,7 +159,9 @@ public class OrderServiceImpl implements OrderService {
         if (script == null) {
             throw new BizException(ErrorCode.SCRIPT_NOT_FOUND);
         }
-        validatePlayerCount(script, dto.getPlayerCount());
+        if (!dto.isSkipPlayerCountCheck()) {
+            validatePlayerCount(script, dto.getPlayerCount());
+        }
 
         // 防重复下单兜底：X-Idem-Key 由前端生成，双击/网络重试时可能带的是新 key，
         // 幂等切面拦不住。这里再按「同用户 + 同一拼局/场次 + 仍未过期」判一次，

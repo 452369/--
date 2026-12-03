@@ -7,7 +7,7 @@ import type { GroupQuery, GroupVO } from '@/api/types'
 import { usePagedList } from '@/composables/usePagedList'
 import { useGroupStore } from '@/stores/group'
 import { useUserStore } from '@/stores/user'
-import { toastSuccess } from '@/utils/toast'
+import { confirm, redirectWithLoading, toastSuccess } from '@/utils/toast'
 
 const route = useRoute()
 const router = useRouter()
@@ -63,11 +63,24 @@ async function onJoin(group: GroupVO): Promise<void> {
     void router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
+  // 先确认，避免误点直接占名额并生成订单
+  const ok = await confirm({
+    title: '加入拼局',
+    message: `确定加入《${group.scriptName ?? '该剧本'}》的拼局吗？确认后将生成订单，请在 15 分钟内完成支付以锁定名额。`,
+    confirmText: '确认加入',
+  })
+  if (!ok) return
   joiningId.value = group.id
   try {
-    await groupStore.join(group.id)
-    toastSuccess('报名成功，请按时到场')
-    await paging.refresh()
+    const data = await groupStore.join(group.id)
+    const orderId = (data as { myOrderId?: number | null } | null)?.myOrderId
+    if (orderId) {
+      // 报名即生成订单：加载圈过渡后直接进订单详情，用户可在此支付
+      redirectWithLoading(router, { name: 'order-detail', params: { id: String(orderId) } }, '生成订单中…')
+    } else {
+      toastSuccess('报名成功，请按时到场')
+      await paging.refresh()
+    }
   } finally {
     joiningId.value = 0
   }

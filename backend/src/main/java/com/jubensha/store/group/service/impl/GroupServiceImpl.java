@@ -440,6 +440,11 @@ public class GroupServiceImpl implements GroupService {
     @Transactional(rollbackFor = Exception.class)
     public GroupDetailVO convertFullCar(Long groupId, Long operatorId) {
         ScriptGroup group = require(groupId);
+        // 用户主动转整车时只允许发起人（operatorId=null 是定时任务自动转，跳过校验）
+        if (operatorId != null && !Objects.equals(group.getInitiatorId(), operatorId)
+                && !com.jubensha.store.common.security.SecurityUtils.isAdminOrManager()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "只有发起人或门店管理员可以转整车预约");
+        }
         if (group.getStatus() != GroupStatus.WAITING_FORMING && group.getStatus() != GroupStatus.FORMED) {
             throw new BizException(ErrorCode.GROUP_STATUS_ILLEGAL,
                     "拼局当前状态为「" + group.getStatus().getLabel() + "」，无法转整车");
@@ -825,6 +830,8 @@ public class GroupServiceImpl implements GroupService {
         dto.setContactName(initiator == null ? "发起人" : initiator.getNickname());
         dto.setContactPhone(initiator == null ? "" : (initiator.getPhone() == null ? "" : initiator.getPhone()));
         dto.setRemark("拼局未满员转整车预约，包含剩余 " + remaining + " 个名额");
+        // 剩余名额可能小于剧本最少人数（发起人只是替缺的人买单），跳过人数下限校验
+        dto.setSkipPlayerCountCheck(true);
         orderService.create(dto, group.getInitiatorId());
         group.setOrderId(orderMapper.selectOne(Wrappers.<Order>lambdaQuery()
                 .eq(Order::getGroupId, group.getId())

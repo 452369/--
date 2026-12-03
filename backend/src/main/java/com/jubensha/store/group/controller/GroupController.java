@@ -88,9 +88,8 @@ public class GroupController {
         return Result.success(groupService.lock(id, loginUser.getUserId()));
     }
 
-    @Operation(summary = "转整车预约", description = "发起人包下剩余名额，权限 group:close")
+    @Operation(summary = "转整车预约", description = "发起人包下剩余名额；仅发起人可操作（门店管理员可强行转）")
     @PostMapping("/{id}/full-car")
-    @PreAuthorize("hasAuthority('group:close')")
     @OperLog(module = "拼局管理", operation = "转整车预约")
     public Result<com.jubensha.store.group.vo.GroupDetailVO> convertFullCar(@PathVariable Long id,
                                                                             @CurrentUser LoginUser loginUser) {

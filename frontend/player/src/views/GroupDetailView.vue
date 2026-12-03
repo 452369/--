@@ -6,7 +6,7 @@ import type { GroupMemberVO } from '@/api/types'
 import { useGroupStore } from '@/stores/group'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, toNum } from '@/utils/format'
-import { confirm, payWithLoading, toastSuccess } from '@/utils/toast'
+import { confirm, redirectWithLoading, toastSuccess } from '@/utils/toast'
 import { goBack } from '@/utils/navigation'
 import { toAvatarItem, userNameOf } from '@/utils/user'
 
@@ -86,13 +86,20 @@ async function onJoin(): Promise<void> {
     void router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
+  // 先确认，避免误点直接占名额并生成订单
+  const ok = await confirm({
+    title: '加入拼局',
+    message: '确定加入这场拼局吗？确认后将生成订单，请在 15 分钟内完成支付以锁定名额。',
+    confirmText: '确认加入',
+  })
+  if (!ok) return
   acting.value = true
   try {
     const data = await groupStore.join(groupId.value)
     const orderId = (data as { myOrderId?: number | null } | null)?.myOrderId
     if (orderId) {
-      // 报名即生成订单：同样走 1 秒加载圈再进收银台
-      payWithLoading(router, orderId)
+      // 报名即生成订单：加载圈过渡后直接进订单详情，用户可在此支付
+      redirectWithLoading(router, { name: 'order-detail', params: { id: String(orderId) } }, '生成订单中…')
     } else {
       toastSuccess('报名成功，进度条已更新')
       await load()
@@ -246,16 +253,18 @@ onMounted(() => {
       <div class="action-bar">
         <template v-if="isWaiting">
           <van-button v-if="myUnpaid && myOrderId" round type="primary" block @click="goPay">
-            去支付 ¥{{ formatMoney(payAmount) }}
+            去支付 {{ formatMoney(payAmount) }}
           </van-button>
-          <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">立即报名</van-button>
+          <van-button v-else-if="canJoin" round type="primary" block :loading="acting" @click="onJoin">加入拼局</van-button>
           <van-button v-else-if="joined" round plain block :loading="acting" @click="onQuit">退出拼局</van-button>
           <van-button v-else round plain block disabled>{{ remaining > 0 ? '当前状态不可报名' : '名额已满' }}</van-button>
 
-          <van-button v-if="isInitiator" round plain class="group-detail__cancel" @click="onCancel">解散</van-button>
-          <van-button v-else-if="remaining > 0" round plain class="group-detail__cancel" @click="onFullCar">
-            转整车
-          </van-button>
+          <template v-if="isInitiator">
+            <van-button v-if="remaining > 0" round plain class="group-detail__cancel" @click="onFullCar">
+              转整车
+            </van-button>
+            <van-button round plain class="group-detail__cancel" @click="onCancel">解散</van-button>
+          </template>
         </template>
         <van-button v-else round plain block disabled>{{ closedText }}</van-button>
       </div>
