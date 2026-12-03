@@ -20,6 +20,8 @@ const pwdSubmitting = ref(false)
 const pwd = ref({ oldPassword: '', newPassword: '', confirm: '' })
 /** 待支付订单数：订单宫格角标 */
 const pendingCount = ref(0)
+/** 退款中的订单数：用于「退款/售后」图标的红色角标 */
+const refundingCount = ref(0)
 
 /* ---------------- 头像与资料 ---------------- */
 const showAvatar = ref(false)
@@ -170,6 +172,8 @@ async function load(): Promise<void> {
   await memberStore.fetchCoupons('UNUSED', 1, 1).catch(() => [])
   const pending = await orderApi.page({ page: 1, size: 1, mine: true, status: 'PENDING_PAY' }).catch(() => null)
   pendingCount.value = Number(pending?.total ?? 0)
+  const refunding = await orderApi.page({ page: 1, size: 1, mine: true, status: 'REFUNDING' }).catch(() => null)
+  refundingCount.value = Number(refunding?.total ?? 0)
 }
 
 async function onLogout(): Promise<void> {
@@ -280,6 +284,9 @@ onMounted(() => {
               <van-icon :name="item.icon" size="21" />
               <i v-if="item.status === 'PENDING_PAY' && pendingCount > 0" class="pf-cell__badge">
                 {{ pendingCount }}
+              </i>
+              <i v-else-if="item.status === 'AFTER_SALE' && refundingCount > 0" class="pf-cell__badge pf-cell__badge--danger">
+                {{ refundingCount }}
               </i>
             </span>
             <span class="pf-cell__label">{{ item.label }}</span>
@@ -663,6 +670,11 @@ onMounted(() => {
   line-height: 15px;
   text-align: center;
   box-shadow: 0 0 0 2px var(--c-bg-elevated);
+}
+
+/* 退款中：红色醒目提示，区别于待支付的品牌色 */
+.pf-cell__badge--danger {
+  background: var(--c-danger, #ff4d4f);
 }
 
 .pf-cell__label {
