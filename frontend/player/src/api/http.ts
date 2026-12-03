@@ -143,7 +143,9 @@ instance.interceptors.response.use(
     const text = message || CODE_MESSAGE[code] || '请求失败'
     if (!response.config.silent) {
       if (code === 40300) toastError(CODE_MESSAGE[40300])
-      else toastOnce(text)
+      // 90002「重复请求」是幂等命中：重复提交已被服务端正确拦下，属预期行为，
+      // 不再弹「请勿多次提交」打扰用户（退款等场景重复点击尤其常见）。
+      else if (code !== 90002) toastOnce(text)
     }
     return Promise.reject(new ApiError(code, text, traceId))
   },

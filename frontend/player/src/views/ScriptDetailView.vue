@@ -379,8 +379,8 @@ onMounted(() => {
         <section class="detail__section">
           <SectionTitle
             title="玩家剧评"
-            :more-text="reviews.length ? '查看全部' : ''"
-            @more="router.push({ name: 'review-list', params: { scriptId } })"
+            more-text="查看详情"
+            @more="router.push({ name: 'review-list', params: { scriptId: String(scriptId) } })"
           />
           <EmptyState
             v-if="!reviews.length"

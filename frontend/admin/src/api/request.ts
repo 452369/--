@@ -106,7 +106,7 @@ http.interceptors.response.use(
     } else if (payload.code === ErrorCode.FORBIDDEN) {
       toast.warning(payload.message || '您没有该操作权限', 'forbidden')
     } else if (payload.code === ErrorCode.REPEAT_REQUEST) {
-      toast.warning(payload.message || '请勿重复提交', 'repeat')
+      // 幂等命中属预期行为，重复提交已被服务端拦下，不再弹提示打扰用户
     } else {
       toast.error(payload.message || `请求失败（${payload.code}）`, `biz-${payload.code}-${payload.message}`)
     }
