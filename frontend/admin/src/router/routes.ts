@@ -32,6 +32,7 @@ export const ROUTE_GROUPS: RouteGroupMeta[] = [
   { key: 'group', title: '拼局监控', icon: 'team' },
   { key: 'session', title: '场次管理', icon: 'calendar' },
   { key: 'order', title: '订单管理', icon: 'order' },
+  { key: 'refund', title: '退款审核', icon: 'order' },
   { key: 'dm', title: 'DM 管理', icon: 'user-star' },
   { key: 'member', title: '会员管理', icon: 'crown' },
   { key: 'marketing', title: '营销中心', icon: 'gift' },
@@ -106,6 +107,12 @@ export const routes: RouteRecordRaw[] = [
         name: 'OrderList',
         component: () => import('@/views/order/OrderList.vue'),
         meta: { title: '订单管理', perm: 'order:view', group: 'order' }
+      },
+      {
+        path: 'refunds',
+        name: 'RefundReview',
+        component: () => import('@/views/order/RefundReview.vue'),
+        meta: { title: '退款审核', perm: 'order:refund', group: 'refund' }
       },
       {
         path: 'dms',

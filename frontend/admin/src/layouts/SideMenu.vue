@@ -56,7 +56,7 @@ interface MenuItem {
 
 /** 业务域分组：与用户心智一致（运营 → 营销 → 社区 → 数据 → 系统） */
 const GROUP_DEFS = [
-  { key: 'ops', title: '门店运营', members: ['dashboard', 'script', 'group', 'session', 'order', 'dm', 'member'] },
+  { key: 'ops', title: '门店运营', members: ['dashboard', 'script', 'group', 'session', 'order', 'refund', 'dm', 'member'] },
   { key: 'marketing', title: '营销', members: ['marketing'] },
   { key: 'community', title: '社区', members: ['community'] },
   { key: 'data', title: '数据', members: ['statistics'] },
@@ -69,6 +69,7 @@ const ICONS: Record<string, any> = {
   group: TeamOutlined,
   session: CalendarOutlined,
   order: ProfileOutlined,
+  refund: ProfileOutlined,
   dm: UserSwitchOutlined,
   member: CrownOutlined,
   marketing: GiftOutlined,

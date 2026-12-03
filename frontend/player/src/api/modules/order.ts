@@ -9,6 +9,7 @@ import type {
   PageResult,
   PayParams,
   PaymentRecordVO,
+  RefundRequestVO,
 } from '../types'
 
 export const orderApi = {
@@ -24,8 +25,13 @@ export const orderApi = {
   pay: (id: number | string, data: PayParams) => post<OrderVO>(`/orders/${id}/pay`, data, { idemKey: true }),
   /** 取消订单 */
   cancel: (id: number | string, reason?: string) => post<void>(`/orders/${id}/cancel`, { reason }),
-  /** 退款 */
-  refund: (id: number | string, reason?: string) => post<void>(`/orders/${id}/refund`, { reason }),
+  /** 退款申请（提交后需门店审核，不再立即退款） */
+  applyRefund: (id: number | string, reason: string) =>
+    post<RefundRequestVO>(`/refund-requests/orders/${id}`, { reason }, { idemKey: true }),
+  /** 撤回退款申请 */
+  cancelRefund: (requestId: number | string) => post<void>(`/refund-requests/${requestId}/cancel`),
+  /** 查询订单当前待审退款申请 */
+  pendingRefund: (id: number | string) => get<RefundRequestVO | null>(`/refund-requests/orders/${id}/pending`),
   /** 支付流水 */
   payments: (id: number | string) => get<PaymentRecordVO[]>(`/orders/${id}/payments`),
   /** 入场二维码（SVG 字符串，内容 JBS:{核销码}） */

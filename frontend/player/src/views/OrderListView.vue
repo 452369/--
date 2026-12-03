@@ -76,17 +76,9 @@ async function onCancel(order: OrderVO): Promise<void> {
   }
 }
 
-async function onRefund(order: OrderVO): Promise<void> {
-  const ok = await confirm({ title: '申请退款', message: '退款将按开场时间窗计算违约金，确定申请吗？' })
-  if (!ok) return
-  acting.value = order.id
-  try {
-    await orderApi.refund(order.id, '用户申请退款')
-    toastSuccess('退款申请已提交')
-    await paging.refresh()
-  } finally {
-    acting.value = 0
-  }
+/** 退款申请已改为「申请→门店审核」，列表页统一跳详情提交（那里有规则展示弹窗） */
+function onRefund(order: OrderVO): void {
+  void router.push({ name: 'order-detail', params: { id: String(order.id) } })
 }
 
 watch(activeTab, () => {

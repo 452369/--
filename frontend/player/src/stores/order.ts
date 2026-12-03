@@ -82,10 +82,6 @@ export const useOrderStore = defineStore('order', () => {
     await orderApi.cancel(id, reason)
   }
 
-  async function refund(id: number | string, reason?: string): Promise<void> {
-    await orderApi.refund(id, reason)
-  }
-
   /** 支付流水 */
   async function fetchPayments(id: number | string) {
     return orderApi.payments(id)
@@ -107,7 +103,6 @@ export const useOrderStore = defineStore('order', () => {
     runPreview,
     pay,
     cancel,
-    refund,
     fetchPayments,
     clearPreview,
   }

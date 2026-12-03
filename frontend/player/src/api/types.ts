@@ -322,6 +322,26 @@ export interface PaymentRecordVO {
   createdAt?: string
 }
 
+/** 退款申请单（用户申请 -> 门店审核） */
+export interface RefundRequestVO {
+  id: number
+  orderId: number
+  orderNo?: string
+  userId?: number
+  scriptId?: number
+  scriptName?: string
+  reason?: string
+  /** 预估实退金额 */
+  amount?: number | string
+  /** 预估违约金 */
+  fee?: number | string
+  status: string
+  statusLabel?: string
+  reviewNote?: string | null
+  reviewAt?: string | null
+  createdAt?: string
+}
+
 export interface OrderPreviewParams {
   scriptId?: number
   groupId?: number | null

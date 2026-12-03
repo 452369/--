@@ -3,8 +3,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api'
-import type { OrderVO, PaymentRecordVO } from '@/api/types'
+import type { OrderVO, PaymentRecordVO, RefundRequestVO } from '@/api/types'
 import { useOrderStore } from '@/stores/order'
+import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, remainText, toNum } from '@/utils/format'
 import { asList } from '@/utils/normalize'
 import { confirm, toastError, toastSuccess } from '@/utils/toast'
@@ -13,6 +14,7 @@ import ContactPanel from '@/components/ContactPanel.vue'
 const route = useRoute()
 const router = useRouter()
 const orderStore = useOrderStore()
+const userStore = useUserStore()
 
 const orderId = computed(() => String(route.params.id ?? ''))
 const payments = ref<PaymentRecordVO[]>([])
@@ -60,6 +62,9 @@ const statusMeta = computed(() => {
     case 'PENDING_PAY':
       return { title: '待支付', desc: remain || '请在倒计时结束前完成支付' }
     case 'PAID':
+      if (refundPending.value?.status === 'PENDING') {
+        return { title: '退款审核中', desc: '你的退款申请已提交，等待门店审核处理' }
+      }
       return checkedIn.value
         ? { title: '已入场', desc: '祝你体验愉快，结束后欢迎评价' }
         : { title: '待使用', desc: '到店出示入场码即可，开场前 24 小时可申请退款' }
@@ -77,6 +82,8 @@ const statusMeta = computed(() => {
 async function load(): Promise<void> {
   try {
     await orderStore.fetchDetail(orderId.value)
+    // 同步退款申请状态：详情页按钮据此显示「审核中/撤回申请」
+    refundPending.value = await orderApi.pendingRefund(orderId.value).catch(() => null)
     payments.value = asList<PaymentRecordVO>(await orderApi.payments(orderId.value).catch(() => []))
     if (showTicket.value) {
       qrSvg.value = await orderApi.qrcode(orderId.value).catch(() => '')
@@ -124,13 +131,62 @@ async function onCancel(): Promise<void> {
   }
 }
 
-async function onRefund(): Promise<void> {
-  const ok = await confirm({ title: '申请退款', message: '退款将按开场时间窗计算违约金，确定申请吗？' })
+/** 退款申请弹窗 */
+const refundOpen = ref(false)
+const refundReason = ref('')
+const refundPending = ref<RefundRequestVO | null>(null)
+const refundReasons = ['临时有事，无法到场', '时间冲突，另有安排', '身体不适', '其他原因']
+
+/** 距开场小时数，用于展示违约金规则 */
+const hoursToSession = computed(() => {
+  if (!detail.value?.sessionStartTime) return null
+  const diff = new Date(detail.value.sessionStartTime).getTime() - Date.now()
+  return diff > 0 ? Math.floor(diff / 3600000) : 0
+})
+/** 免费取消窗口（小时），与后端 sys_config.order.cancel.free.hours 默认一致 */
+const FREE_HOURS = 24
+
+async function openRefund(): Promise<void> {
+  if (!userStore.isLogin) {
+    void router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
+  }
+  refundReason.value = ''
+  try {
+    refundPending.value = await orderApi.pendingRefund(orderId.value)
+  } catch {
+    refundPending.value = null
+  }
+  refundOpen.value = true
+}
+
+/** 提交退款申请（不再直接退款，由门店审核） */
+async function submitRefund(): Promise<void> {
+  if (!refundReason.value) {
+    toastError('请选择退款原因')
+    return
+  }
+  acting.value = true
+  try {
+    await orderApi.applyRefund(orderId.value, refundReason.value)
+    refundOpen.value = false
+    toastSuccess('退款申请已提交，请等待门店审核')
+    await load()
+  } finally {
+    acting.value = false
+  }
+}
+
+/** 撤回待审申请 */
+async function withdrawRefund(): Promise<void> {
+  if (!refundPending.value) return
+  const ok = await confirm({ title: '撤回申请', message: '确定撤回本次退款申请吗？' })
   if (!ok) return
   acting.value = true
   try {
-    await orderStore.refund(orderId.value, '用户申请退款')
-    toastSuccess('退款申请已提交')
+    await orderApi.cancelRefund(refundPending.value.id)
+    refundPending.value = null
+    toastSuccess('已撤回退款申请')
     await load()
   } finally {
     acting.value = false
@@ -308,7 +364,19 @@ onMounted(() => {
           </van-button>
         </template>
         <template v-else-if="detail.status === 'PAID'">
-          <van-button round plain class="od-btn" :loading="acting" @click="onRefund">申请退款</van-button>
+          <van-button
+            v-if="refundPending?.status === 'PENDING'"
+            round
+            plain
+            class="od-btn"
+            :loading="acting"
+            @click="withdrawRefund"
+          >
+            撤回退款申请
+          </van-button>
+          <van-button v-else round plain class="od-btn" :loading="acting" @click="openRefund">
+            {{ refundPending?.status === 'REJECTED' ? '重新申请退款' : '申请退款' }}
+          </van-button>
           <van-button
             round
             type="primary"
@@ -338,6 +406,34 @@ onMounted(() => {
     </template>
 
     <ContactPanel v-model:open="contactOpen" mode="store" />
+
+    <!-- 退款申请弹窗：先展示规则与预估金额，确认后提交给门店审核 -->
+    <van-popup v-model:show="refundOpen" position="bottom" round :style="{ maxHeight: '80%' }">
+      <div class="refund-sheet">
+        <h3 class="refund-sheet__title serif">申请退款</h3>
+        <div class="refund-sheet__info">
+          <p>{{ detail?.scriptName || '剧本' }} · {{ formatMoney(detail?.payAmount) }}</p>
+          <p class="refund-sheet__rule">
+            <template v-if="hoursToSession !== null && hoursToSession > FREE_HOURS">
+              距开场超过 {{ FREE_HOURS }} 小时，可全额退款
+            </template>
+            <template v-else-if="hoursToSession !== null">
+              距开场不足 {{ FREE_HOURS }} 小时，将按规则收取违约金（约 30%）
+            </template>
+            <template v-else>场次已开场，请联系门店处理</template>
+          </p>
+        </div>
+        <p class="refund-sheet__label">退款原因</p>
+        <van-radio-group v-model="refundReason" class="refund-sheet__reasons">
+          <van-radio v-for="r in refundReasons" :key="r" :name="r">{{ r }}</van-radio>
+        </van-radio-group>
+        <p class="refund-sheet__hint">提交后需门店审核，审核通过才会退款；审核期间名额不释放。</p>
+        <div class="refund-sheet__actions">
+          <van-button round plain block @click="refundOpen = false">取消</van-button>
+          <van-button round type="primary" block :loading="acting" @click="submitRefund">提交申请</van-button>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -682,5 +778,47 @@ onMounted(() => {
 /* ---------- 底部按钮 ---------- */
 .od-btn {
   flex: 1;
+}
+
+/* ---------- 退款申请弹窗 ---------- */
+.refund-sheet {
+  padding: var(--sp-5) var(--page-x) calc(var(--sp-5) + var(--safe-bottom));
+}
+.refund-sheet__title {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-lg);
+}
+.refund-sheet__info {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--c-bg-elevated);
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+}
+.refund-sheet__rule {
+  margin: var(--sp-1) 0 0;
+  color: var(--c-accent);
+  font-size: var(--fs-xs);
+}
+.refund-sheet__label {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+.refund-sheet__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+}
+.refund-sheet__hint {
+  margin: var(--sp-3) 0 var(--sp-4);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  line-height: 1.6;
+}
+.refund-sheet__actions {
+  display: flex;
+  gap: var(--sp-3);
 }
 </style>
