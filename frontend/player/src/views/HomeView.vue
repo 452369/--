@@ -292,15 +292,6 @@ onBeforeUnmount(() => {
       <span class="notice__icon"><van-icon :name="noticeIcon" size="15" /></span>
       <span class="notice__tag">{{ noticeTag }}</span>
       <p class="notice__text ellipsis">{{ notice.title }}</p>
-      <span v-if="notices.length > 1" class="notice__dots">
-        <i
-          v-for="(item, index) in notices"
-          :key="index"
-          class="notice__dot"
-          :class="{ 'is-active': index === noticeIndex }"
-        />
-      </span>
-      <van-icon name="arrow" size="12" class="notice__arrow" />
     </button>
 
     <ErrorState v-if="error && !loading" message="首页数据加载失败" @retry="loadAll" />
@@ -694,28 +685,6 @@ onBeforeUnmount(() => {
 .notice__arrow {
   flex-shrink: 0;
   color: var(--c-text-tertiary);
-}
-
-/* 轮播进度点 */
-.notice__dots {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.notice__dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--c-text-tertiary);
-  opacity: 0.4;
-  transition: all var(--d-fast) var(--ease-out);
-}
-.notice__dot.is-active {
-  width: 10px;
-  border-radius: var(--r-full);
-  background: var(--c-brand-hover);
-  opacity: 1;
 }
 
 /* ==================== 区块 ==================== */
