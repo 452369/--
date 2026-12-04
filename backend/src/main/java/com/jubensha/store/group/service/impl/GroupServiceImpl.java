@@ -778,6 +778,12 @@ public class GroupServiceImpl implements GroupService {
         // 退款申请已在申请阶段释放名额并把成员改为 REFUNDING，这里只转终态，避免重复扣减
         if (event.isRefund() && member != null && member.getStatus() == GroupMemberStatus.REFUNDING) {
             refundSeatService.finalizeOnRefund(event.getGroupId(), event.getUserId());
+            // 发起人走退款申请流程退出时同样要转让（名额已在申请阶段让出，这里只移交身份）
+            ScriptGroup groupForTransfer = scriptGroupMapper.selectById(event.getGroupId());
+            if (groupForTransfer != null && !groupForTransfer.getStatus().finished()
+                    && member.getMemberRole() == GroupMemberRole.LEADER) {
+                transferLeaderOrDissolve(groupForTransfer, member);
+            }
             return;
         }
         if (member == null || member.getStatus() == null || !member.getStatus().occupied()
@@ -809,10 +815,11 @@ public class GroupServiceImpl implements GroupService {
                             + "），可继续招募。", group.getId());
         }
 
-        // 发起人退出：优先转让给其他成员，无人接手才解散（已付的会全额退回）
+        // 发起人退出：优先转让给其他成员，无人接手才解散（已付的会全额退回）。
+        // LOCKED（全员已付、场次已锁定）同样允许退出与转让——付款成员临时有事是正当需求；
+        // 锁定局转让后不回招募（场次/DM 已排定），仅空座由门店现场处理。
         if (member.getMemberRole() == GroupMemberRole.LEADER
-                && !group.getStatus().finished()
-                && group.getStatus() != GroupStatus.LOCKED) {
+                && !group.getStatus().finished()) {
             transferLeaderOrDissolve(group, member);
         }
     }

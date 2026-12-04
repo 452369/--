@@ -31,6 +31,10 @@ const paidPercent = computed(() => Math.min(100, Math.round((paid.value / need.v
 const percent = computed(() => Math.min(100, Math.round((current.value / need.value) * 100)))
 const remaining = computed(() => Math.max(0, need.value - current.value))
 const isWaiting = computed(() => ['WAITING_FORMING', 'FORMING'].includes(String(detail.value?.status)))
+/** 终态（已完成/已取消/已解散）：不可再退款 */
+const isTerminalStatus = computed(() =>
+  ['COMPLETED', 'CANCELLED', 'DISSOLVED'].includes(String(detail.value?.status))
+)
 // 以服务端实时的 joined 为准；仅在详情尚未加载时用本地缓存兜底，避免首帧闪烁。
 // 不能长期用本地缓存：超时被踢/退款后服务端 joined=false，本地缓存却永远是 true。
 const joined = computed(() => (detail.value ? Boolean(detail.value.joined) : groupStore.isJoined(groupId.value)))
@@ -363,6 +367,16 @@ onMounted(() => {
             <van-button round plain class="group-detail__cancel" @click="onCancel">解散</van-button>
           </template>
         </template>
+        <!-- 已锁定/已完成等非招募状态：已支付成员仍可申请退款（场次未开场） -->
+        <van-button
+          v-else-if="myPaid && myOrderId && !isTerminalStatus"
+          round
+          plain
+          block
+          @click="goRefund"
+        >
+          申请退款
+        </van-button>
         <van-button v-else round plain block disabled>{{ closedText }}</van-button>
       </div>
     </template>
