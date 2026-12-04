@@ -66,6 +66,28 @@ export const useGroupStore = defineStore('group', () => {
     if (!joinedIds.value.includes(id)) joinedIds.value = [...joinedIds.value, id]
   }
 
+  /** 取消订单/退款成功后移除本地「已加入」标记（与服务端状态对齐） */
+  function unmarkJoined(id: number | string): void {
+    joinedIds.value = joinedIds.value.filter((item) => item !== Number(id))
+  }
+
+  /**
+   * 用服务端列表的实时 joined 值批量校准本地缓存：
+   * 报名后取消订单/退款，本地缓存不会自动失效，需以服务端为准清理，
+   * 否则首页/列表会一直显示「已加入」。
+   */
+  function syncJoinedFromList(list: Array<{ id: number; joined?: boolean }>): void {
+    list.forEach((item) => {
+      const id = Number(item.id)
+      if (!id || Number.isNaN(id)) return
+      if (item.joined) {
+        if (!joinedIds.value.includes(id)) joinedIds.value = [...joinedIds.value, id]
+      } else {
+        joinedIds.value = joinedIds.value.filter((item2) => item2 !== id)
+      }
+    })
+  }
+
   function isJoined(id?: number | string): boolean {
     if (id === undefined || id === null) return false
     return joinedIds.value.includes(Number(id))
@@ -121,5 +143,7 @@ export const useGroupStore = defineStore('group', () => {
     fullCar,
     isJoined,
     markJoined,
+    unmarkJoined,
+    syncJoinedFromList,
   }
 })

@@ -92,6 +92,8 @@ async function loadAll(): Promise<void> {
       .page({ page: 1, size: 3, status: 'WAITING_FORMING' })
       .then((data) => {
         groups.value = data?.records ?? asList<GroupVO>(data)
+        // 以服务端实时 joined 校准本地缓存：取消订单/退款后不再误显示「已加入」
+        groupStore.syncJoinedFromList(groups.value)
       })
       .catch(() => {
         groups.value = []

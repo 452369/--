@@ -94,6 +94,11 @@ watch(activeTab, () => {
   void paging.reload()
 })
 
+// 以服务端实时 joined 校准本地缓存：取消订单/退款后不再误显示「已加入」
+watch(list, (records) => {
+  if (records.length) groupStore.syncJoinedFromList(records as unknown as Array<{ id: number; joined?: boolean }>)
+})
+
 watch(
   () => route.query.tab,
   (value) => {

@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api'
 import type { OrderVO, PaymentRecordVO, RefundEstimateVO, RefundRequestVO } from '@/api/types'
 import { useOrderStore } from '@/stores/order'
+import { useGroupStore } from '@/stores/group'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime, formatMoney, remainText, toNum } from '@/utils/format'
 import { asList } from '@/utils/normalize'
@@ -14,6 +15,7 @@ import ContactPanel from '@/components/ContactPanel.vue'
 const route = useRoute()
 const router = useRouter()
 const orderStore = useOrderStore()
+const groupStore = useGroupStore()
 const userStore = useUserStore()
 
 const orderId = computed(() => String(route.params.id ?? ''))
@@ -91,6 +93,13 @@ async function load(): Promise<void> {
     await orderStore.fetchDetail(orderId.value)
     // 同步退款申请状态：详情页按钮据此显示「审核中/撤回申请」
     refundPending.value = await orderApi.pendingRefund(orderId.value).catch(() => null)
+    // 拼局订单：按订单实时状态校准本地「已加入」缓存。
+    // REFUNDING 已让出名额（与后端 GroupRefundSeatService 口径一致），同样视为未加入。
+    const gid = detail.value?.groupId
+    if (gid) {
+      if (detail.value?.status === 'PAID') groupStore.markJoined(gid)
+      else groupStore.unmarkJoined(gid)
+    }
     payments.value = asList<PaymentRecordVO>(await orderApi.payments(orderId.value).catch(() => []))
     if (showTicket.value) {
       qrSvg.value = await orderApi.qrcode(orderId.value).catch(() => '')
@@ -131,6 +140,8 @@ async function onCancel(): Promise<void> {
   acting.value = true
   try {
     await orderStore.cancel(orderId.value, '用户主动取消')
+    // 拼局订单取消后清本地「已加入」标记，首页/列表不再误显示已加入
+    if (detail.value?.groupId) groupStore.unmarkJoined(detail.value.groupId)
     toastSuccess('订单已取消')
     await load()
   } finally {

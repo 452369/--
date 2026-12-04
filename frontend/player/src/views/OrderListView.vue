@@ -5,11 +5,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api'
 import type { OrderQuery, OrderVO } from '@/api/types'
 import { usePagedList } from '@/composables/usePagedList'
+import { useGroupStore } from '@/stores/group'
 import { formatDateTime, formatMoney, remainText } from '@/utils/format'
 import { confirm, toastSuccess } from '@/utils/toast'
 
 const route = useRoute()
 const router = useRouter()
+const groupStore = useGroupStore()
 
 const tabs = [
   { key: 'ALL', label: '全部' },
@@ -69,6 +71,8 @@ async function onCancel(order: OrderVO): Promise<void> {
   acting.value = order.id
   try {
     await orderApi.cancel(order.id, '用户主动取消')
+    // 拼局订单取消后清本地「已加入」标记，首页/列表不再误显示已加入
+    if (order.groupId) groupStore.unmarkJoined(order.groupId)
     toastSuccess('订单已取消')
     await paging.refresh()
   } finally {
