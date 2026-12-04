@@ -38,24 +38,25 @@ const distribution = computed(() => {
 
 const distributionMax = computed(() => Math.max(1, ...distribution.value.map((item) => item.count)))
 
-const average = computed(() => toNum(summary.value?.averageScore ?? script.value?.rating).toFixed(1))
+const average = computed(() => toNum(summary.value?.avgScore ?? script.value?.rating).toFixed(1))
 /** 评分人数：优先聚合结果，回退剧本档案上的累计评分人数 */
-const ratingTotal = computed(() => Number(summary.value?.total ?? script.value?.ratingCount ?? 0))
+const ratingTotal = computed(() => Number(summary.value?.totalCount ?? script.value?.ratingCount ?? 0))
 
 const paging = usePagedList<ReviewVO>((params) => store.fetchReviews(params as unknown as ReviewQuery), {
   pageSize: 10,
   params: () => {
     const extra: Record<string, unknown> = { scriptId: Number(scriptId.value) }
     if (onlySpoiler.value) extra.onlySpoiler = true
+    // 好评优先：服务端按评分降序分页（此前是客户端过滤当前页，语义与结果都不对）
+    if (filter.value === 'GOOD') {
+      extra.sortBy = 'score'
+      extra.sortOrder = 'desc'
+    }
     return extra
   },
 })
 
-const list = computed(() => {
-  const records = paging.list.value
-  if (filter.value === 'GOOD') return records.filter((item) => toNum(item.score) >= 4)
-  return records
-})
+const list = computed(() => paging.list.value)
 
 async function loadHead(): Promise<void> {
   script.value = await scriptApi.detail(scriptId.value).catch(() => null)
@@ -72,7 +73,9 @@ function toggleSpoiler(): void {
 }
 
 function setFilter(value: 'ALL' | 'GOOD'): void {
+  if (filter.value === value) return
   filter.value = value
+  void paging.reload()
 }
 
 watch(scriptId, () => {
@@ -94,7 +97,7 @@ onMounted(() => {
       <section class="reviews__summary card">
         <div class="reviews__score">
           <p class="reviews__score-value num">{{ average }}</p>
-          <van-rate :model-value="toNum(summary?.averageScore ?? script?.rating)" readonly :size="14" gutter="2" />
+          <van-rate :model-value="toNum(summary?.avgScore ?? script?.rating)" readonly :size="14" gutter="2" />
           <p class="reviews__score-count">{{ ratingTotal }} 人评价</p>
         </div>
         <ul class="reviews__bars">

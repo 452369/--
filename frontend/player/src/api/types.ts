@@ -577,11 +577,12 @@ export interface ReviewQuery extends PageQuery {
 }
 
 export interface ReviewSummaryVO {
-  averageScore?: number | string
-  total?: number
+  /** 后端 ReviewSummaryVO 实际字段：平均分与总评价数 */
+  avgScore?: number | string
+  totalCount?: number
   /** 评分分布：{"5": 12, "4": 3} 或 [{score,count}] */
   distribution?: Record<string, number> | Array<{ score: number; count: number }>
-  dmAverageScore?: number | string
+  dmAvgScore?: number | string
   spoilerCount?: number
 }
 

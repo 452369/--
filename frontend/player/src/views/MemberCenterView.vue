@@ -29,7 +29,8 @@ const nextLevel = computed(() => {
 })
 const upgradeGap = computed(() => {
   if (!nextLevel.value) return 0
-  return Math.max(0, toNum(nextLevel.value.upgradeAmount) - toNum(info.value?.totalRecharge))
+  // 后端升级口径 member.level.upgrade.mode=CONSUME（按累计消费），与个人中心保持一致
+  return Math.max(0, toNum(nextLevel.value.upgradeAmount) - toNum(info.value?.totalConsume))
 })
 
 /** 必须用 computed：券数是异步拉取的，普通数组会在 setup 阶段就把 0 固化下来 */
@@ -104,7 +105,7 @@ onMounted(() => {
 
         <div v-if="nextLevel" class="level-card__upgrade">
           <div class="row--between">
-            <span>再储值 {{ formatMoney(upgradeGap) }} 升级 {{ nextLevel.name }}</span>
+            <span>再消费 {{ formatMoney(upgradeGap) }} 升级 {{ nextLevel.name }}</span>
             <span class="text-gold">{{ nextLevel.name }}</span>
           </div>
         </div>
@@ -137,7 +138,7 @@ onMounted(() => {
             <span class="level-row__benefit">{{ item.benefits || '会员折扣与积分加速' }}</span>
           </div>
           <div class="level-row__right">
-            <span class="num">{{ toNum(item.discountRate) >= 1 ? '无折扣' : item.discountRate + ' 折' }}</span>
+            <span class="num">{{ toNum(item.discountRate) >= 1 ? '无折扣' : Number((toNum(item.discountRate) * 10).toFixed(1)) + ' 折' }}</span>
             <small>满 {{ formatMoney(item.upgradeAmount) }}</small>
           </div>
         </div>
