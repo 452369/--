@@ -291,7 +291,10 @@ onBeforeUnmount(() => {
     <button v-if="notice" class="notice" type="button" @click="openNotice(notice)">
       <span class="notice__icon"><van-icon :name="noticeIcon" size="15" /></span>
       <span class="notice__tag">{{ noticeTag }}</span>
-      <p class="notice__text ellipsis">{{ notice.title }}</p>
+      <span class="notice__body">
+        <p class="notice__text ellipsis">{{ notice.title }}</p>
+        <p v-if="notice.content" class="notice__content ellipsis">{{ notice.content }}</p>
+      </span>
     </button>
 
     <ErrorState v-if="error && !loading" message="首页数据加载失败" @retry="loadAll" />
@@ -674,12 +677,25 @@ onBeforeUnmount(() => {
   background: var(--c-gold-soft);
 }
 
-.notice__text {
+/* 消息主体：标题 + 详情摘要两行 */
+.notice__body {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.notice__text {
   margin: 0;
   font-size: var(--fs-xs);
-  color: var(--c-text-secondary);
+  color: var(--c-text-primary);
+}
+
+.notice__content {
+  margin: 0;
+  font-size: 10px;
+  color: var(--c-text-tertiary);
 }
 
 .notice__arrow {
