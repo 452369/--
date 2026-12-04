@@ -46,12 +46,6 @@ const recommended = computed(() => scriptStore.recommendList)
 const rankingSubtitle = computed(() =>
   rankings.value.length ? `本周热度 TOP${rankings.value.length}` : '本周热度榜'
 )
-const noticeTag = computed(() => {
-  const type = notice.value?.msgType ?? 'SYSTEM'
-  if (type.startsWith('GROUP')) return '拼局动态'
-  if (type.startsWith('ORDER')) return '订单提醒'
-  return '剧场公告'
-})
 const noticeIcon = computed(() => {
   const type = notice.value?.msgType ?? 'SYSTEM'
   if (type.startsWith('GROUP')) return 'passed'
@@ -290,11 +284,7 @@ onBeforeUnmount(() => {
     <!-- ============ 活动条 ============ -->
     <button v-if="notice" class="notice" type="button" @click="openNotice(notice)">
       <span class="notice__icon"><van-icon :name="noticeIcon" size="15" /></span>
-      <span class="notice__tag">{{ noticeTag }}</span>
-      <span class="notice__body">
-        <p class="notice__text ellipsis">{{ notice.title }}</p>
-        <p v-if="notice.content" class="notice__content ellipsis">{{ notice.content }}</p>
-      </span>
+      <p class="notice__text ellipsis">{{ notice.content || notice.title }}</p>
     </button>
 
     <ErrorState v-if="error && !loading" message="首页数据加载失败" @retry="loadAll" />
@@ -677,25 +667,12 @@ onBeforeUnmount(() => {
   background: var(--c-gold-soft);
 }
 
-/* 消息主体：标题 + 详情摘要两行 */
-.notice__body {
+.notice__text {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.notice__text {
   margin: 0;
   font-size: var(--fs-xs);
-  color: var(--c-text-primary);
-}
-
-.notice__content {
-  margin: 0;
-  font-size: 10px;
-  color: var(--c-text-tertiary);
+  color: var(--c-text-secondary);
 }
 
 .notice__arrow {
