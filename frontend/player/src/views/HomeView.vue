@@ -34,7 +34,11 @@ const loading = ref(true)
 const error = ref(false)
 const groups = ref<GroupVO[]>([])
 const rankings = ref<RankingScriptVO[]>([])
-const notice = ref<MessageVO | null>(null)
+/** 消息轮播：多条站内消息每 4 秒轮换一条 */
+const notices = ref<MessageVO[]>([])
+const noticeIndex = ref(0)
+const notice = computed(() => notices.value[noticeIndex.value] ?? null)
+let noticeTimer: ReturnType<typeof setInterval> | undefined
 const unread = ref(0)
 const joiningId = ref(0)
 
@@ -109,12 +113,15 @@ async function loadAll(): Promise<void> {
     // 游客不请求需登录的消息接口，避免 401 把首页踢去登录页
     userStore.isLogin
       ? messageApi
-          .page({ page: 1, size: 1 })
+          .page({ page: 1, size: 5 })
           .then((data) => {
-            notice.value = data?.records?.[0] ?? null
+            notices.value = data?.records ?? []
+            noticeIndex.value = 0
+            startNoticeRotation()
           })
           .catch(() => {
-            notice.value = null
+            notices.value = []
+            stopNoticeRotation()
           })
       : Promise.resolve(),
     userStore.isLogin
@@ -146,8 +153,7 @@ function onSearch(): void {
   void router.push({ name: 'scripts' })
 }
 
-function openNotice(): void {
-  const item = notice.value
+function openNotice(item: MessageVO | null): void {
   if (!item) return
   if (item.bizId && item.msgType?.startsWith('GROUP')) {
     goGroup(item.bizId)
@@ -197,6 +203,21 @@ const quickLinks = [
   { name: 'rankings', label: '人气榜单', icon: 'fire-o', to: { name: 'rankings' } }
 ]
 
+function startNoticeRotation(): void {
+  if (notices.value.length < 2) return
+  stopNoticeRotation()
+  noticeTimer = setInterval(() => {
+    noticeIndex.value = (noticeIndex.value + 1) % notices.value.length
+  }, 4000)
+}
+
+function stopNoticeRotation(): void {
+  if (noticeTimer) {
+    clearInterval(noticeTimer)
+    noticeTimer = undefined
+  }
+}
+
 onMounted(() => {
   void loadAll()
   placeholderTimer = setInterval(rotatePlaceholder, 3200)
@@ -204,6 +225,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (placeholderTimer) clearInterval(placeholderTimer)
+  stopNoticeRotation()
 })
 </script>
 
@@ -266,10 +288,18 @@ onBeforeUnmount(() => {
     </nav>
 
     <!-- ============ 活动条 ============ -->
-    <button v-if="notice" class="notice" type="button" @click="openNotice">
+    <button v-if="notice" class="notice" type="button" @click="openNotice(notice)">
       <span class="notice__icon"><van-icon :name="noticeIcon" size="15" /></span>
       <span class="notice__tag">{{ noticeTag }}</span>
       <p class="notice__text ellipsis">{{ notice.title }}</p>
+      <span v-if="notices.length > 1" class="notice__dots">
+        <i
+          v-for="(item, index) in notices"
+          :key="index"
+          class="notice__dot"
+          :class="{ 'is-active': index === noticeIndex }"
+        />
+      </span>
       <van-icon name="arrow" size="12" class="notice__arrow" />
     </button>
 
@@ -664,6 +694,28 @@ onBeforeUnmount(() => {
 .notice__arrow {
   flex-shrink: 0;
   color: var(--c-text-tertiary);
+}
+
+/* 轮播进度点 */
+.notice__dots {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.notice__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--c-text-tertiary);
+  opacity: 0.4;
+  transition: all var(--d-fast) var(--ease-out);
+}
+.notice__dot.is-active {
+  width: 10px;
+  border-radius: var(--r-full);
+  background: var(--c-brand-hover);
+  opacity: 1;
 }
 
 /* ==================== 区块 ==================== */

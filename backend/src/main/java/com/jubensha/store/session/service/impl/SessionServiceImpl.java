@@ -401,7 +401,9 @@ public class SessionServiceImpl implements SessionService {
 
     private Map<Long, DmProfile> dmMap(List<Long> dmIds) {
         if (dmIds == null || dmIds.isEmpty()) {
-            return Map.of();
+            // 不能用 Map.of()：不可变空 Map 的 get(null) 会抛 NPE，
+            // 而散客开台未派 DM 时 session.dmId 为 null，toVo 会以 null 键查此 Map
+            return new java.util.HashMap<>();
         }
         return dmProfileMapper.selectBatchIds(dmIds.stream().distinct().toList()).stream()
                 .collect(Collectors.toMap(DmProfile::getId, Function.identity(), (a, b) -> a));
@@ -409,7 +411,8 @@ public class SessionServiceImpl implements SessionService {
 
     private Map<Long, Script> scriptMap(List<Long> scriptIds) {
         if (scriptIds == null || scriptIds.isEmpty()) {
-            return Map.of();
+            // 同 dmMap：避免 get(null) NPE
+            return new java.util.HashMap<>();
         }
         return scriptMapper.selectBatchIds(scriptIds.stream().distinct().toList()).stream()
                 .collect(Collectors.toMap(Script::getId, Function.identity(), (a, b) -> a));
