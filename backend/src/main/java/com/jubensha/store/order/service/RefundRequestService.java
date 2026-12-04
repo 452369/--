@@ -8,6 +8,7 @@ import com.jubensha.store.common.enums.ErrorCode;
 import com.jubensha.store.common.exception.BizException;
 import com.jubensha.store.common.result.PageQuery;
 import com.jubensha.store.common.result.PageResult;
+import com.jubensha.store.common.lock.DistributedLock;
 import com.jubensha.store.common.security.SecurityUtils;
 import com.jubensha.store.common.util.MoneyUtils;
 import com.jubensha.store.order.dto.RefundApplyDTO;
@@ -56,6 +57,7 @@ public class RefundRequestService {
     private final SysUserMapper sysUserMapper;
     private final ScriptMapper scriptMapper;
     private final OrderStateMachine orderStateMachine;
+    private final DistributedLock distributedLock;
     private final GroupRefundSeatService groupRefundSeatService;
 
     /** 退款试算：用户在申请弹窗里看到的精确退款金额，与实际审核时口径一致 */
@@ -92,6 +94,12 @@ public class RefundRequestService {
     /** 用户提交退款申请；返回刚创建的申请单 */
     @Transactional(rollbackFor = Exception.class)
     public RefundRequestVO apply(Long orderId, Long userId, RefundApplyDTO dto) {
+        // 按 orderId 加锁：防止并发重复申请产生两条 PENDING（查后插无原子性）
+        return distributedLock.executeWithLock("jbs:lock:refund-apply:" + orderId, 5, 15,
+                () -> doApply(orderId, userId, dto));
+    }
+
+    private RefundRequestVO doApply(Long orderId, Long userId, RefundApplyDTO dto) {
         Order order = orderService.require(orderId);
         if (!Objects.equals(order.getUserId(), userId)) {
             throw new BizException(ErrorCode.ORDER_NOT_BELONG_TO_USER);

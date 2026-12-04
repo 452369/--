@@ -49,6 +49,12 @@ public interface MemberService {
 
     void accumulateConsume(Long memberId, BigDecimal amount);
 
+    /**
+     * 整单退款时回退累计消费与到店场次（totalConsume - amount、totalSessions - 1），
+     * 回退后重新尝试升降级。仅用于整单退款，部分退款不回退。
+     */
+    void deductConsume(Long memberId, BigDecimal amount);
+
     void upgradeIfNeeded(Long memberId);
 
     Member findByUserId(Long userId);

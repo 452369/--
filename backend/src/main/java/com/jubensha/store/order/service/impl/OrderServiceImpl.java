@@ -748,6 +748,10 @@ public class OrderServiceImpl implements OrderService {
         if (!order.getStatus().paid()) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "仅已支付订单可退款");
         }
+        // 已完成订单不允许任何退款（整单退状态机无此迁移，部分退会导致券/积分/统计反复错乱）
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "已完成订单不支持退款，如有问题请联系门店");
+        }
         // 玩家自助退款已下线：统一走 POST /refund-requests（提交申请 -> 门店审核 -> 系统退款）。
         // 本接口仅保留给门店/客服（staff=true）与审核通过路径（RefundRequestService.review 调用），
         // 防止玩家绕过审核直接退款。玩家调用时给明确引导。
@@ -801,10 +805,16 @@ public class OrderServiceImpl implements OrderService {
             memberService.increase(order.getMemberId(), actualRefund, MoneyUtils.ZERO, BalanceFlowType.REFUND,
                     "ORDER", orderId, "订单 " + order.getOrderNo() + " 退款（违约金 " + fee.toPlainString() + "）", operatorId);
         }
+        // 第三方支付（mock/wechat）：调用网关原路退款；失败抛异常会回滚整个退款事务，保证状态一致
+        if (record.getChannel() != PayChannel.BALANCE && payment != null) {
+            paymentGatewayFactory.resolve(record.getChannel())
+                    .refund(order.getOrderNo(), actualRefund, payment.getThirdPartyNo());
+        }
         order.setRefundAmount(MoneyUtils.add(refunded, actualRefund));
         // 用「本次申请是否覆盖了全部可退基数」判定整单退完，而不是比实退金额：
         // 违约金会让实退 < 实付，比实退金额会导致订单永远停在 PAID，名额不释放、还能反复申请退款
-        if (amount.compareTo(refundable) >= 0) {
+        boolean fullRefund = amount.compareTo(refundable) >= 0;
+        if (fullRefund) {
             order.setStatus(orderStateMachine.fire(order.getStatus(), OrderEvent.REFUND));
         }
         order.setCancelReason(dto.getReason());
@@ -821,8 +831,29 @@ public class OrderServiceImpl implements OrderService {
                         "ORDER", orderId, "订单退款扣回赠送积分", operatorId);
             }
         }
-        couponService.release(orderId);
-        if (sessionStart != null) {
+        // 优惠券只在整单退时释放：部分退款退回整张券会导致券被白嫖
+        if (fullRefund) {
+            couponService.release(orderId);
+        }
+        // 整单退：回退场次座位/营收与会员累计消费/到店次数，保证上座率与统计口径正确
+        if (fullRefund) {
+            if (order.getSessionId() != null) {
+                PlaySession session = playSessionMapper.selectById(order.getSessionId());
+                if (session != null) {
+                    session.setSeatSold(Math.max(
+                            (session.getSeatSold() == null ? 0 : session.getSeatSold()) - nz(order.getPlayerCount()), 0));
+                    session.setRevenueAmount(MoneyUtils.subtract(
+                            MoneyUtils.nullToZero(session.getRevenueAmount()), actualRefund).max(BigDecimal.ZERO));
+                    playSessionMapper.updateById(session);
+                }
+            }
+            if (order.getMemberId() != null) {
+                memberService.deductConsume(order.getMemberId(), paid);
+            }
+        }
+        // 拼局订单退款必须发事件回收名额（onOrderCancelled），
+        // 不能依赖 sessionStartTime（可能为 null 导致名额被永久占用）
+        if (order.getGroupId() != null) {
             eventPublisher.publishEvent(new OrderCancelledEvent(orderId, order.getUserId(), order.getGroupId(), true));
         }
         messageService.send(order.getUserId(), MessageType.ORDER_REFUNDED, "退款已处理",
@@ -1203,5 +1234,10 @@ public class OrderServiceImpl implements OrderService {
         vo.setChannel(entity.getChannel() == null ? null : entity.getChannel().getCode());
         vo.setRefundedAt(entity.getRefundedAt());
         return vo;
+    }
+
+    /** null 安全的整数取值 */
+    private static int nz(Integer value) {
+        return value == null ? 0 : value;
     }
 }

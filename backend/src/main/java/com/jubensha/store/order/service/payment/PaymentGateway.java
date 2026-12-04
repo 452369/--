@@ -24,4 +24,16 @@ public interface PaymentGateway {
 
     /** 校验回调签名 */
     boolean verifySign(String orderNo, BigDecimal amount, String idempotentKey, String sign);
+
+    /**
+     * 原路退款。
+     *
+     * @param orderNo      商户订单号
+     * @param amount       退款金额（扣除违约金后的实退金额）
+     * @param thirdPartyNo 第三方交易号（支付时返回的）
+     * @return 第三方退款单号
+     */
+    default String refund(String orderNo, BigDecimal amount, String thirdPartyNo) {
+        throw new UnsupportedOperationException("当前渠道不支持在线退款");
+    }
 }

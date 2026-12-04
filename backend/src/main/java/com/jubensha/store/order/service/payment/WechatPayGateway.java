@@ -43,4 +43,10 @@ public class WechatPayGateway implements PaymentGateway {
         // TODO 平台证书验签
         throw new BizException(ErrorCode.ORDER_CALLBACK_SIGN_ERROR, "微信支付验签未接入");
     }
+
+    @Override
+    public String refund(String orderNo, BigDecimal amount, String thirdPartyNo) {
+        // TODO 接入 wechatpay-java 后实现原路退款（refund 接口）
+        throw new BizException(ErrorCode.PARAM_ERROR, "微信支付退款尚未完成商户号配置，请联系门店人工处理");
+    }
 }

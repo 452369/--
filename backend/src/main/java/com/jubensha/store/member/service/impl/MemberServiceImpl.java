@@ -363,6 +363,24 @@ public class MemberServiceImpl implements MemberService {
         upgradeIfNeeded(memberId);
     }
 
+    /** 整单退款时回退累计消费与到店场次，回退后重新校验等级 */
+    @Transactional(rollbackFor = Exception.class)
+    public void deductConsume(Long memberId, BigDecimal amount) {
+        if (memberId == null) {
+            return;
+        }
+        Member member = memberMapper.selectById(memberId);
+        if (member == null) {
+            return;
+        }
+        // 下限保护：不为负（历史数据或多次部分退场景）
+        BigDecimal consume = MoneyUtils.nullToZero(member.getTotalConsume());
+        member.setTotalConsume(MoneyUtils.subtract(consume, amount).max(BigDecimal.ZERO));
+        member.setTotalSessions(Math.max((member.getTotalSessions() == null ? 0 : member.getTotalSessions()) - 1, 0));
+        memberMapper.updateById(member);
+        upgradeIfNeeded(memberId);
+    }
+
     /** 根据累计消费自动升级会员等级（口径可通过配置切换为累计充值） */
     @Transactional(rollbackFor = Exception.class)
     public void upgradeIfNeeded(Long memberId) {

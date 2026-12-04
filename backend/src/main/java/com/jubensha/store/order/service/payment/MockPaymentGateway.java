@@ -62,4 +62,12 @@ public class MockPaymentGateway implements PaymentGateway {
             throw new IllegalStateException("模拟支付签名生成失败", e);
         }
     }
+
+    /** 模拟原路退款：与真实网关行为一致（同步返回退款单号），方便本地演示完整退款链路 */
+    @Override
+    public String refund(String orderNo, BigDecimal amount, String thirdPartyNo) {
+        String refundNo = "MOCKR" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        log.info("[模拟退款] 订单 {} 金额 {} 原交易号 {} -> 退款单号 {}", orderNo, amount, thirdPartyNo, refundNo);
+        return refundNo;
+    }
 }
