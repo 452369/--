@@ -292,12 +292,29 @@ onMounted(() => {
             <li><van-icon name="passed" size="12" />优惠券可叠加</li>
             <li><van-icon name="passed" size="12" />积分抵扣</li>
           </ul>
-          <!-- 退款规则前置告知：避免用户下单后才发现违约金 -->
-          <p class="detail__refund-rule">
-            <van-icon name="info-o" size="12" />
-            开场前 {{ detail.cancelFreeHours ?? 24 }} 小时可免费取消；之后取消按
-            {{ Math.round(toNum(detail.cancelFeeRate) * 100) }}% 收取违约金
-          </p>
+        </section>
+
+        <!-- ============ 取消政策 ============ -->
+        <section class="detail__cancel-policy">
+          <div class="cancel-policy__head">
+            <van-icon name="shield-o" size="14" />
+            <span>取消政策</span>
+          </div>
+          <div class="cancel-policy__body">
+            <div class="cancel-policy__item">
+              <span class="cancel-policy__dot cancel-policy__dot--free" />
+              <span class="cancel-policy__text">
+                开场前 <b class="num">{{ detail.cancelFreeHours ?? 24 }} 小时</b> 免费取消，全额退款
+              </span>
+            </div>
+            <div class="cancel-policy__item">
+              <span class="cancel-policy__dot cancel-policy__dot--fee" />
+              <span class="cancel-policy__text">
+                不足 {{ detail.cancelFreeHours ?? 24 }} 小时取消，收取
+                <b class="num">{{ Math.round(toNum(detail.cancelFeeRate) * 100) }}%</b> 违约金
+              </span>
+            </div>
+          </div>
         </section>
 
         <!-- ============ 剧情简介 ============ -->
@@ -720,22 +737,60 @@ onMounted(() => {
   color: var(--c-success);
 }
 
-/* 退款规则前置告知 */
-.detail__refund-rule {
+/* 取消政策卡片 */
+.detail__cancel-policy {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--c-bg-elevated);
+  border: 1px solid var(--c-border-subtle);
+}
+.cancel-policy__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold, 600);
+  color: var(--c-text-secondary);
+}
+.cancel-policy__head :deep(.van-icon) {
+  color: var(--c-brand-hover);
+}
+.cancel-policy__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: var(--sp-3);
+  padding-left: 2px;
+}
+.cancel-policy__item {
   display: flex;
   align-items: flex-start;
-  gap: 5px;
-  margin: var(--sp-3) 0 0;
-  padding-top: var(--sp-3);
-  border-top: 1px dashed var(--c-border);
+  gap: 8px;
+}
+.cancel-policy__dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+}
+.cancel-policy__dot--free {
+  background: var(--c-success);
+  box-shadow: 0 0 6px var(--c-success);
+}
+.cancel-policy__dot--fee {
+  background: var(--c-warning);
+  box-shadow: 0 0 6px var(--c-warning);
+}
+.cancel-policy__text {
   font-size: var(--fs-xs);
   line-height: 1.6;
-  color: var(--c-text-tertiary);
+  color: var(--c-text-secondary);
 }
-.detail__refund-rule :deep(.van-icon) {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--c-warning);
+.cancel-policy__text b {
+  color: var(--c-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==================== 通用区块 ==================== */
